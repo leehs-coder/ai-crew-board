@@ -1,0 +1,11 @@
+.DS_Store
+.gradle/
+build/
+**/build/
+local.properties
+.idea/
+node_modules/
+.dev.vars
+.env*
+!.env.example
+.wrangler/

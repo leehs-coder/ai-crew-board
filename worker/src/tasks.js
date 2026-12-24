@@ -1,0 +1,80 @@
+
+
+const NOTION_VERSION = "2025-09-03";
+const NOTION_API = "https://api.notion.com/v1";
+
+function textOf(property) {
+  const segments = property?.title ?? property?.rich_text ?? [];
+  return segments.map((segment) => segment.plain_text ?? "").join("");
+}
+
+function classification(p) {
+  const type = p["카드 유형"] ?? p["업무 유형"];
+  const kind = type?.select?.name ?? type?.status?.name ?? textOf(type);
+  const next = textOf(p["다음 행동"]);
+  const result = textOf(p["결과 요약"]);
+  const title = textOf(p["업무명"]);
+  if (/공용|운영 가이드|승인함/.test(kind) || /공용 운영 가이드|공개 승인함/.test(title)) return "guide";
+  if (/예약|정기|반복/.test(kind)) return "scheduled";
+  if (p["상태"]?.status?.name === "진행중") {
+    if (/공개 예약 완료|예약 게시 완료/.test(result) ||
+        /일일 게시 시작 예약|다음 실행 시각|공개 확인 후 완료/.test(next) ||
+        (/반복 조사|정기 조사/.test(title) && /변경분만 확인|진행중 유지/.test(next))) return "scheduled";
+    if (/반복|정기|예약|승인함|운영 가이드/.test(title)) return "unknown";
+  }
+  if (/^(개별|단발|일회성)( 업무)?$/.test(kind)) return "individual";
+  return kind ? "unknown" : null;
+}
+
+export function mapPage(page) {
+  const properties = page.properties ?? {};
+  const kind = classification(properties);
+  const priority = properties["우선순위"]?.select?.name;
+  return {
+    ...(kind ? {kind} : {}),
+    ...(priority ? {priority} : {}),
+    id: page.id,
+    title: textOf(properties["업무명"]),
+    agent: properties["담당 AI"]?.select?.name ?? null,
+    status: properties["상태"]?.status?.name ?? null,
+    requestedAt: properties["요청일"]?.date?.start ?? null,
+    url: page.url,
+  };
+}
+
+// Throws on incomplete or unsuccessful retrieval; callers must not report an
+// agent as idle from a partial result.
+export async function fetchAllTasks({ token, dataSourceId, fetchImpl = fetch }) {
+  const tasks = [];
+  const seenCursors = new Set();
+  let cursor;
+  do {
+    const response = await fetchImpl(`${NOTION_API}/data_sources/${encodeURIComponent(dataSourceId)}/query`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Notion-Version": NOTION_VERSION,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ page_size: 100, ...(cursor ? { start_cursor: cursor } : {}) }),
+    });
+    if (!response.ok) throw new Error(`Notion query failed (${response.status})`);
+    const body = await response.json();
+    if (!Array.isArray(body.results) || typeof body.has_more !== "boolean") {
+      throw new Error("Invalid Notion query response");
+    }
+    for (const page of body.results) {
+      const p = page.properties;
+      if (!p?.["업무명"]?.title || !p["상태"] || !p["담당 AI"]) throw Error("Invalid task schema");
+      const task = mapPage(page);
+      if (task.status !== "완료" && task.kind !== "guide") tasks.push(task);
+    }
+    if (!body.has_more) break;
+    if (!body.next_cursor || seenCursors.has(body.next_cursor)) {
+      throw new Error("Incomplete Notion pagination");
+    }
+    seenCursors.add(body.next_cursor);
+    cursor = body.next_cursor;
+  } while (true);
+  return {tasks};
+}

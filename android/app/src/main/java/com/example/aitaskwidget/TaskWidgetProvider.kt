@@ -1,0 +1,161 @@
+package com.example.aitaskwidget
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
+import java.text.DateFormat
+import java.util.Date
+import android.widget.RemoteViews
+
+private fun legend() = android.text.SpannableStringBuilder().apply {
+    listOf(TaskPresentation.ACTIVE to "진행", "실행 대기" to "실행 대기",
+        "검토 대기" to "검토", TaskPresentation.PLAN to "예약·정기",
+        "보류" to "보류", "업무 없음" to "없음", "분류 미확인" to "미확인").forEach { (status, label) ->
+        if (isNotEmpty()) append("  ")
+        append("●", android.text.style.ForegroundColorSpan(TaskPresentation.statusColor(status)), 33)
+        append(" $label")
+    }
+}
+
+class TaskWidgetProvider : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        render(context,manager,ids)
+    }
+
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: android.os.Bundle) {
+        render(context,manager,intArrayOf(id))
+    }
+
+    fun render(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        ids.forEach { id ->
+            val setup = PendingIntent.getActivity(
+                context, id, Intent(context, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val views = RemoteViews(context.packageName, R.layout.task_widget).apply {
+                setViewVisibility(R.id.spinner, android.view.View.GONE)
+                setViewVisibility(R.id.refresh, android.view.View.VISIBLE)
+                val prefs = context.getSharedPreferences("task_snapshot", Context.MODE_PRIVATE)
+                val failure = prefs.getString("error",null)
+                val refresh = PendingIntent.getBroadcast(context,id,Intent(context,Refresh::class.java),PendingIntent.FLAG_IMMUTABLE)
+                setOnClickPendingIntent(R.id.refresh, if (prefs.contains("json")) refresh else setup)
+                val dots = context.dotsIntent() ?: Intent(context,MainActivity::class.java).setAction("chooseDots")
+                setOnClickPendingIntent(R.id.dots, PendingIntent.getActivity(context,id,dots,PendingIntent.FLAG_IMMUTABLE))
+                setOnClickPendingIntent(R.id.message, setup)
+                val service = Intent(context, Rows::class.java)
+                service.data = android.net.Uri.parse("aitasks://rows/$id")
+                setTextViewText(R.id.legend,legend())
+                setRemoteAdapter(R.id.task_list, service)
+                setPendingIntentTemplate(R.id.task_list, PendingIntent.getActivity(context,id,
+                    Intent(context,MainActivity::class.java).setAction("openTask"),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE))
+                val snapshot = (TaskSnapshotStore(context).read() as? SnapshotRead.Ready)?.snapshot
+                val message = if (snapshot == null) failure ?: context.getString(R.string.not_connected)
+                else {
+                    val dashboard = TaskPresentation.dashboard(snapshot.tasks,snapshot.agents)
+                    setTextViewText(R.id.summary,dashboard.summary)
+                    val time = DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(snapshot.fetchedAt))
+                    val error = failure?.let { "실패 · $it · " }.orEmpty()
+                    "${error}마지막 갱신 $time"
+                }
+                setTextViewText(R.id.message, message)
+            }
+            manager.updateAppWidget(id, views)
+            manager.notifyAppWidgetViewDataChanged(id,R.id.task_list)
+        }
+    }
+}
+
+class Rows : android.widget.RemoteViewsService() {
+    private val party = listOf("뮤즈","닷","키링","큐","피클","막둥이")
+    private val sheet by lazy { BitmapFactory.decodeResource(resources,R.drawable.party) }
+
+    private fun RemoteViews.portrait(task: Task) {
+        val index = party.indexOf(task.agent)
+        removeAllViews(R.id.avatar)
+        val sprite = if (index >= 0) index else task.agent.hashCode().mod(party.size)
+        val source = Rect(0,0,512,424).apply { offset(sprite%3*512, if(sprite<3) 0 else 494) }
+        val status = task.status
+        val icon = when(status) {
+            TaskPresentation.ACTIVE -> "💻"
+            TaskPresentation.PLAN -> "⏰"
+            "검토 대기" -> "📄"
+            "보류" -> "⏸️"
+            "실행 대기" -> "⌛"
+            "업무 없음" -> "💤"
+            else -> "❓"
+        }
+        val frames = if (status == "보류" || status == "분류 미확인") 1 else 2
+        repeat(frames) { step ->
+            val frame = RemoteViews(packageName,R.layout.pose)
+            val bitmap = Bitmap.createBitmap(108,108,Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+            val sleeping = status == "업무 없음"
+            val lift = if (status == TaskPresentation.ACTIVE) step*9 else step*4
+            canvas.save()
+            if (sleeping) canvas.rotate(-22f,48f,60f)
+            canvas.drawBitmap(sheet,source,Rect(0,19-lift,96,99-lift),paint)
+            canvas.restore()
+            paint.textSize = 42f
+            canvas.drawText(icon,54f, when {
+                sleeping -> 48f-step*8
+                status == "검토 대기" -> 99f-step*12
+                status == TaskPresentation.PLAN -> 52f+step*6
+                else -> 98f
+            },paint)
+            frame.setImageViewBitmap(R.id.pose,bitmap)
+            addView(R.id.avatar,frame)
+        }
+    }
+
+    override fun onGetViewFactory(intent: Intent) = object : RemoteViewsFactory {
+        private val widgetId = intent.data?.lastPathSegment?.toIntOrNull() ?: 0
+        private var rows = emptyList<Task>()
+        override fun onCreate() = onDataSetChanged()
+        override fun onDestroy() { rows = emptyList() }
+        override fun onDataSetChanged() {
+            val state = TaskSnapshotStore(applicationContext).read() as? SnapshotRead.Ready
+            rows = state?.snapshot?.let { TaskPresentation.dashboard(it.tasks,it.agents).rows }.orEmpty()
+        }
+        override fun getCount() = rows.size
+        override fun getViewTypeCount() = 1
+        override fun hasStableIds() = false
+        override fun getItemId(position: Int) = position.toLong()
+        override fun getLoadingView(): RemoteViews? = null
+        override fun getViewAt(position: Int): RemoteViews? {
+            val task = rows.getOrNull(position) ?: return null
+            return RemoteViews(packageName,R.layout.task_row).apply {
+                val opts = AppWidgetManager.getInstance(applicationContext).getAppWidgetOptions(widgetId)
+                val landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                val height = opts.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 360)
+                val width = opts.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 340)
+                val h = TaskPresentation.rowHeight(rows.size,height-128)
+                val font = if (width < 310 || h < 38) 12f else if (rows.size <= 4) 15f else 13f
+                val dp = android.util.TypedValue.COMPLEX_UNIT_DIP
+                if (android.os.Build.VERSION.SDK_INT >= 31) {
+                    setViewLayoutHeight(R.id.row,h.toFloat(),dp)
+                    val size = minOf(h-2,if(width < 310) 38 else 56).toFloat()
+                    setViewLayoutHeight(R.id.avatar,size,dp)
+                    setViewLayoutWidth(R.id.avatar,size,dp)
+                }
+                listOf(R.id.agent,R.id.title).forEach { setTextViewTextSize(it,android.util.TypedValue.COMPLEX_UNIT_SP,font) }
+                setInt(R.id.title,"setMaxLines",if(h >= font*3.1*resources.configuration.fontScale) 2 else 1)
+                portrait(task)
+                setTextViewText(R.id.agent,task.agent)
+                setTextViewText(R.id.title,task.title.replaceFirst(Regex("^\\[(MEET-|[A-Z]+-MAIL-)[^]]+]\\s*"),""))
+                setTextViewText(R.id.status,"●")
+                setContentDescription(R.id.status,task.counts.ifEmpty { task.status ?: "미확인" })
+                setTextColor(R.id.status,TaskPresentation.statusColor(task.status))
+                setOnClickFillInIntent(R.id.title, Intent().putExtra("url",task.url))
+            }
+        }
+    }
+}

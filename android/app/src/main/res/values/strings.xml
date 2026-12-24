@@ -1,0 +1,10 @@
+<resources>
+    <color name="ink">#171B32</color>
+    <string name="app_name">AI 업무 위젯</string>
+    <string name="widget_description">에이전트별 업무와 상태를 확인합니다.</string>
+    <string name="refresh">업무 새로고침</string>
+    <string name="loading">업무 불러오는 중</string>
+    <string name="widget_title">AI 업무 현황</string>
+    <string name="not_connected">눌러서 Notion 연결</string>
+    <string name="dots">Dots 열기 ↗</string>
+</resources>
