@@ -2,7 +2,7 @@
 
 개인용 단일 계정입니다. Worker 주소와 DEVICE_KEY를 아는 기기는 동일한 Notion 데이터를 읽고 계정을 다시 연결할 수 있습니다. 키는 공유하지 마세요.
 
-1. GitHub Settings → Secrets and variables → Actions에서 CLOUDFLARE_API_TOKEN (대상 계정 Workers 편집), CLOUDFLARE_ACCOUNT_ID를 Secrets에 저장합니다. Variables에 DEPLOY_WORKER=true를 추가하고 Actions → CI → Run workflow(main)를 실행합니다. 이후 main 푸시 시 검사 성공 후 배포합니다. 기존 ai-task-widget Worker가 있다면 먼저 wrangler.toml 이름을 변경하세요.
+1. GitHub Settings → Secrets and variables → Actions에서 CLOUDFLARE_API_TOKEN (대상 계정 Workers 편집), CLOUDFLARE_ACCOUNT_ID를 Secrets에 저장합니다. Variables에 DEPLOY_WORKER=true를 추가하고 Actions → CI → Run workflow(main)를 실행합니다. 이후 main에서 Worker 관련 파일이 바뀐 푸시 또는 명시적인 CI 수동 실행 시에만 검사 성공 후 배포합니다. Android만 변경하면 Worker는 배포하지 않습니다. 기존 ai-task-widget Worker가 있다면 먼저 wrangler.toml 이름을 변경하세요.
 2. Cloudflare에서 배포된 기본 workers.dev 주소를 확인합니다. Notion public integration에 읽기 권한과 해당 주소 뒤에 /callback을 붙인 OAuth redirect URI를 등록합니다.
 3. Worker Settings → Variables and Secrets에 NOTION_CLIENT_ID, NOTION_CLIENT_SECRET, DATA_SOURCE_ID (Agent Tasks 데이터 원본 ID), DEVICE_KEY (openssl rand -hex 32로 생성)를 Secret으로 저장하고 적용합니다. 초기 설정 전에는 503이 정상입니다.
 4. APK 설치 후 Worker 기본 주소와 DEVICE_KEY 입력 → Notion 연결 → Agent Tasks 공유 → 앱에서 업무 새로고침 → 홈 화면 위젯 추가. 상단 원형 화살표으로 다시 조회합니다. 업무명은 Notion으로, 하단은 설정으로 이동합니다.
@@ -22,5 +22,5 @@ Node 22에서 npm test, Android 폴더에서 JDK 17 및 SDK 35로 ./gradlew test
 
 1. 최초 한 번 별도로 PKCS12 서명키를 생성합니다. 예: `keytool -genkeypair -storetype PKCS12 -keystore ai-crew-board-release.p12 -alias ai-crew-board -keyalg RSA -keysize 3072 -validity 36500 -dname "CN=AI Crew Board"`. 강력한 암호를 사용하고 원본 키 파일/암호를 안전하게 백업합니다. 키를 잃으면 기존 설치 APK를 같은 서명으로 업데이트할 수 없습니다.
 2. GitHub Settings → Secrets and variables → Actions 에 `ANDROID_RELEASE_KEYSTORE_BASE64` (PKCS12 파일 전체 base64 한 줄), `ANDROID_RELEASE_KEY_PASSWORD` (동일한 키/저장소 암호) 두 Repository secret을 등록합니다. 키·암호·base64 원문은 코드나 커밋, 로그, 채팅에 저장하지 않습니다. 배포마다 같은 키를 사용합니다.
-3. 매 빌드에서 `android/app/build.gradle.kts`의 versionCode를 반드시 증가시키고 versionName을 변경합니다. main의 검증된 커밋에 대응하는 태그(예: `v0.8.0`)를 push하면 Android release workflow가 테스트, 안정 서명 APK 빌드, 서명 확인, 자동 업데이트 manifest 생성 후 Releases에 공개합니다. 태그는 APK versionName과 정확히 일치해야 합니다. 서명 Secrets 누락 시 배포가 실패합니다. 이 workflow는 Cloudflare Worker를 배포하지 않습니다.
+3. 매 빌드에서 `android/app/build.gradle.kts`의 versionCode를 반드시 증가시키고 versionName을 변경합니다. main의 검증된 커밋에 대응하는 태그(예: `v0.8.0`)를 push하면 Android release workflow가 테스트, 안정 서명 APK 빌드, 서명 확인, 자동 업데이트 manifest 생성 후 Releases에 공개합니다. 태그는 APK versionName과 정확히 일치해야 합니다. CLI 없이 배포할 경우 GitHub Actions → Android release → Run workflow → main 선택 → version 입력(예: v0.8.0). 검증 후 빌드한 main 커밋에 동일 태그를 생성하며, 태그가 다른 커밋을 가리키면 실패합니다. 서명 Secrets 누락 시 배포가 실패합니다. 이 workflow는 Cloudflare Worker를 배포하지 않습니다.
 4. 공개 Releases 페이지에서 APK와 `ai-crew-board-update.json`이 모두 게시됐는지 확인합니다. 첫 0.8.0 설치 후 다음 버전부터 자동 업데이트 경로를 실제 휴대폰에서 검증하세요. 일반 CI의 debug artifact 대신 정식 APK만 사용하세요.

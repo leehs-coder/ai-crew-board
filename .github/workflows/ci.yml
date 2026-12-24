@@ -48,7 +48,26 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check Worker deployment scope
+        id: worker_scope
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" || "$BEFORE" =~ ^0+$ ]]; then
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          elif ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            echo 'Previous commit unavailable; run CI manually if Worker deployment is required.'
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          elif [[ -n "$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- worker/ wrangler.toml package.json package-lock.json)" ]]; then
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          fi
       - uses: cloudflare/wrangler-action@v4
+        if: steps.worker_scope.outputs.changed == 'true'
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
