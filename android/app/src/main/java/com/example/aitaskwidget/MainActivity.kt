@@ -95,6 +95,12 @@ fun Context.dotsIntent(): Intent? {
 }
 
 class MainActivity : Activity() {
+    @Deprecated("Android activity result callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == UpdateManager.INSTALL_SETTINGS) UpdateManager.onInstallSettingsReturn(this)
+    }
+
     private fun chooseDots() {
         val apps = launchers().sortedBy { it.loadLabel(packageManager).toString().lowercase() }
         val names = apps.map { it.loadLabel(packageManager) }.toTypedArray()
@@ -188,7 +194,15 @@ class MainActivity : Activity() {
             }
         }
         action("Dots 바로가기 앱 선택") { chooseDots() }
+        val updateStatus = label("앱 업데이트",15f)
+        action("앱 업데이트 확인") { UpdateManager.checkForeground(this, updateStatus, true) }
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            action("업데이트 알림 허용") { requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4781) }
+        }
         setContentView(ScrollView(this).apply { addView(layout) })
+        UpdateManager.schedule(this)
         if (intent.action == "chooseDots") chooseDots()
+        else UpdateManager.checkForeground(this, updateStatus, false)
     }
 }

@@ -10,8 +10,20 @@ android {
         applicationId = "com.example.aitaskwidget"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.7.0"
+        versionCode = 8
+        versionName = "0.8.0"
+    }
+    val releaseStore = System.getenv("ANDROID_RELEASE_STORE_FILE")
+    val releasePassword = System.getenv("ANDROID_RELEASE_KEY_PASSWORD")
+    if (!releaseStore.isNullOrBlank() && !releasePassword.isNullOrBlank()) {
+        signingConfigs.create("stableRelease") {
+            storeFile = file(releaseStore)
+            storePassword = releasePassword
+            keyAlias = "ai-crew-board"
+            keyPassword = releasePassword
+            storeType = "PKCS12"
+        }
+        buildTypes.getByName("release").signingConfig = signingConfigs.getByName("stableRelease")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -20,4 +32,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 
-dependencies { testImplementation("junit:junit:4.13.2") }
+dependencies {
+    implementation("androidx.core:core:1.13.1")
+    testImplementation("junit:junit:4.13.2")
+}
