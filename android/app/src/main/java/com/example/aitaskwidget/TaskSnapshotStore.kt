@@ -3,7 +3,7 @@ package com.example.aitaskwidget
 import android.content.Context
 import org.json.JSONObject
 
-data class TaskSnapshot(val tasks: List<Task>, val fetchedAt: Long, val agents: List<String>)
+data class TaskSnapshot(val tasks: List<Task>, val fetchedAt: Long, val agents: List<String>, val agentLimits: List<AgentLimit> = emptyList())
 
 sealed interface SnapshotRead {
     data object Missing : SnapshotRead
@@ -55,6 +55,17 @@ class TaskSnapshotStore(context: Context) {
         val agents = root.optJSONArray("agents")?.let { names ->
             List(names.length()) { (names.get(it) as? String)?.takeIf(String::isNotBlank) ?: return null }
         } ?: TaskPresentation.defaults
-        return TaskSnapshot(tasks, time, agents)
+        val rawLimits = root.optJSONArray("agentLimits")
+        if (root.has("agentLimits") && rawLimits == null) return null
+        val limits = (0 until (rawLimits?.length() ?: 0)).map { index ->
+            val item = rawLimits!!.getJSONObject(index)
+            val agent = item.optString("agent").takeIf { it.isNotBlank() } ?: return null
+            if (item.opt("resting") !is Boolean) return null
+            fun text(key: String) = item.optString(key).takeIf { it.isNotBlank() && it != "null" }
+            val remaining = (item.opt("remaining") as? Number)?.toDouble()?.takeIf { it.isFinite() && it in 0.0..100.0 }
+            AgentLimit(agent,item.getBoolean("resting"),remaining,text("basis"),text("checkedAt"),text("resetAt"),text("url"))
+        }
+        if (limits.map { it.agent }.distinct().size != limits.size) return null
+        return TaskSnapshot(tasks, time, agents, limits)
     }
 }

@@ -54,3 +54,27 @@ test("scheduled evidence, explicit types, guide exclusion and completed inbox", 
   const {tasks}=await fetchAllTasks({token:"test",dataSourceId:"x",fetchImpl:async()=>Response.json({results:cards,has_more:false})})
   assert.deepEqual(tasks.map(t=>t.kind),["scheduled","scheduled","scheduled","individual"])
 })
+
+test("dedicated limit records never count as tasks and zero is known", async () => {
+  const limit = (id, agent, status, key, value) => {
+    const p = page(id, agent, status);
+    p.properties.업무명.title = [{plain_text:"[AGENT-LIMIT-"+key+"] 상태"}];
+    p.properties["잔여 한도(%)"]={number:value};
+    p.properties["한도 기준"]={rich_text:[{plain_text:"synthetic"}]};
+    p.properties["한도 확인 시각"]={date:{start:"2026-01-01T10:00:00+09:00"}};
+    p.properties["한도 초기화 예정"]={date:{start:"2026-01-01T11:00:00+09:00"}};
+    return p;
+  };
+  const setup = page("setup","Dot","실행 대기");
+  setup.properties.업무명.title=[{plain_text:"[AGENT-LIMIT-SETUP-DOT] 준비"}];
+  const cards=[limit("dot","Dot","쉬는중","DOT",0),limit("muse","Muse","완료","MUSE",null),
+      limit("wrong","Cue","쉬는중","PICKLE",10),setup,page("task","Dot","진행중")];
+  const {tasks,agentLimits}=await fetchAllTasks({token:"test",dataSourceId:"x",fetchImpl:async()=>Response.json({results:cards,has_more:false})});
+  assert.deepEqual(tasks.map(t=>t.id),["setup","task"]);
+  assert.equal(agentLimits.length,2);
+  assert.equal(agentLimits[0].remaining,0);
+  assert.equal(agentLimits[0].resting,true);
+  assert.equal(agentLimits[0].basis,"synthetic");
+  assert.equal(agentLimits[1].remaining,null);
+  assert.equal(agentLimits[1].resting,false);
+});

@@ -149,6 +149,16 @@ class MainActivity : Activity() {
             layout.addView(this)
         }
         val message = label(prefs.getString("error",null) ?: "",15f)
+        fun agentStatus(): String {
+            val snapshot = (TaskSnapshotStore(this).read() as? SnapshotRead.Ready)?.snapshot
+                ?: return "에이전트 한도 · 아직 확인된 정보 없음"
+            val failure = settings().getString("error",null)?.let { "조회 실패 · 마지막 확인 정보\n" }.orEmpty()
+            val rows = TaskPresentation.dashboard(snapshot.tasks,snapshot.agents,snapshot.agentLimits).rows
+            return failure + rows.joinToString("\n\n") {
+                "${it.agent} · ${it.status}\n${TaskPresentation.quotaDetail(it.quota)}"
+            }
+        }
+        val limitStatus = label(agentStatus(),14f)
         fun action(name:String, block:()->Unit) {
             layout.addView(Button(this).apply { text=name; setOnClickListener { block() } })
         }
@@ -172,6 +182,7 @@ class MainActivity : Activity() {
                     require(uri.scheme=="https" && uri.host=="api.notion.com")
                     runOnUiThread {
                         message.text="승인 후 업무 새로고침을 눌러 주세요"
+                        limitStatus.text=agentStatus()
                         startActivity(Intent(Intent.ACTION_VIEW,uri))
                     }
                 } catch (e:Exception) {
@@ -183,14 +194,14 @@ class MainActivity : Activity() {
             message.text="조회 중…"
             queue.execute {
                 val result=if(prefs.contains("base")) sync() else "먼저 Notion을 연결하세요"
-                runOnUiThread { message.text=result }
+                runOnUiThread { message.text=result; limitStatus.text=agentStatus() }
             }
         }
         action("기기에서 연결 정보 지우기") {
             queue.execute {
                 prefs.edit().clear().apply()
                 drawWidgets()
-                runOnUiThread { host.text.clear(); secret.text.clear(); message.text="기기 데이터 삭제 완료" }
+                runOnUiThread { host.text.clear(); secret.text.clear(); message.text="기기 데이터 삭제 완료"; limitStatus.text=agentStatus() }
             }
         }
         action("Dots 바로가기 앱 선택") { chooseDots() }

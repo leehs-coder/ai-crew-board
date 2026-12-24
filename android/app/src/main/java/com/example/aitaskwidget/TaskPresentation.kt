@@ -2,11 +2,30 @@ package com.example.aitaskwidget
 
 data class Task(val agent: String?, val title: String, val status: String?, val url: String?,
     val kind: String? = null, val priority: String? = null, val requested: String = "",
-    val counts: String = "")
+    val counts: String = "", val quota: AgentLimit? = null)
+
+data class AgentLimit(val agent: String, val resting: Boolean, val remaining: Double?,
+    val basis: String? = null, val checkedAt: String? = null, val resetAt: String? = null, val url: String? = null)
 
 object TaskPresentation {
     const val ACTIVE = "노션상 진행중"
     const val PLAN = "예약·정기 대기"
+    const val REST = "휴식중"
+    private val limitKeys = mapOf("DOT" to "Dot", "MUSE" to "Muse", "PICKLE" to "Pickle",
+        "MAKDUNGI" to "막둥이", "KEYRING" to "Keyring", "CUE" to "Cue")
+    private val limitPrefix = Regex("^\\[AGENT-LIMIT-(DOT|MUSE|PICKLE|MAKDUNGI|KEYRING|CUE)\\]")
+    fun isLimitCard(t: Task) = limitPrefix.containsMatchIn(t.title)
+    private fun matchingLimitCard(t: Task) = limitPrefix.find(t.title)?.let { limitKeys[it.groupValues[1]] == t.agent } == true
+    fun percent(limit: AgentLimit?) = limit?.remaining?.takeIf { it.isFinite() && it in 0.0..100.0 }?.let {
+        if (it == it.toInt().toDouble()) "${it.toInt()}%" else "$it%"
+    } ?: "미확인"
+    private fun displayTime(raw: String?): String = raw?.let {
+        try { java.time.OffsetDateTime.parse(it).atZoneSameInstant(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm")) }
+        catch (_: Exception) { it }
+    } ?: "미확인"
+    fun quotaDetail(limit: AgentLimit?) = "잔여 ${percent(limit)}" +
+        (limit?.basis?.let { " · $it" } ?: "") +
+        "\n확인: ${displayTime(limit?.checkedAt)} · 초기화 예정: ${displayTime(limit?.resetAt)}"
     private val labels = linkedMapOf("Dot" to "닷","Muse" to "뮤즈","Pickle" to "피클",
         "막둥이" to "막둥이","Keyring" to "키링","Cue" to "큐")
     private val order = listOf(ACTIVE,"검토 대기","실행 대기","보류",PLAN,"분류 미확인")
@@ -29,12 +48,15 @@ object TaskPresentation {
             else -> 44
         })
 
-    fun dashboard(tasks: List<Task>, agents: List<String> = defaults): Dashboard {
+    fun dashboard(tasks: List<Task>, agents: List<String> = defaults, limits: List<AgentLimit> = emptyList()): Dashboard {
         val roster = agents.map { it.trim() }.filter { it.isNotEmpty() &&
             it.lowercase() !in setOf("gpt","gemini","제미나이") }.distinctBy { it.lowercase() }
             .sortedBy { defaults.indexOf(it).takeIf { i -> i >= 0 } ?: Int.MAX_VALUE }
         val display = roster.associateWith { labels[it] ?: it }
-        val groups = tasks.map { it.copy(agent=it.agent?.trim()) }.filter { it.agent in display.keys }.mapNotNull { t ->
+        val quotaByAgent = limits.associateBy { it.agent }
+        // Older Worker snapshots may still contain dedicated records. Exclude from work counts.
+        val fallbackLimits = tasks.filter { matchingLimitCard(it) && it.status == "쉬는중" }.associateBy { it.agent }
+        val groups = tasks.filterNot(::isLimitCard).map { it.copy(agent=it.agent?.trim()) }.filter { it.agent in display.keys }.mapNotNull { t ->
             classify(t)?.let { t.copy(status=it) }
         }.groupBy { it.agent }
         val rows = display.map { (agent,label) ->
@@ -43,21 +65,25 @@ object TaskPresentation {
                 if (it.status == PLAN || it.status == "분류 미확인") 1 else 0
             }.thenBy { when(it.priority) { "긴급" -> 0; "높음" -> 1; "낮음" -> 3; else -> 2 } }
                 .thenBy { order.indexOf(it.status) }.thenByDescending { it.requested })
-            if (representative == null) Task(label,"—","업무 없음",null)
-            else {
-                val counts = order.mapNotNull { status ->
+            val quota = quotaByAgent[agent] ?: fallbackLimits[agent]?.let { AgentLimit(agent,true,null,url=it.url) }
+            val counts = order.mapNotNull { status ->
                     val n = cards.count { it.status == status }
                     if (n > 0) "$status ${n}건" else null
                 }
-                representative.copy(agent=label,counts=counts.joinToString(" · "))
+                when {
+                quota?.resting == true -> Task(label, REST, REST, quota.url, counts=counts.joinToString(" · "), quota=quota)
+                representative == null -> Task(label,"—","업무 없음",null,quota=quota)
+                else -> representative.copy(agent=label,counts=counts.joinToString(" · "),quota=quota)
             }
         }
         fun people(status:String) = groups.values.count { list -> list.any { it.status == status } }
         val reviews = groups.values.sumOf { list -> list.count { it.status == "검토 대기" } }
-        return Dashboard(rows,"전체 ${rows.size}명 · 노션상 진행중 ${people(ACTIVE)}명 · 검토 대기 ${reviews}건 · 정기/예약 대기 ${people(PLAN)}명")
+        val rest = rows.count { it.status == REST }
+        return Dashboard(rows,"전체 ${rows.size}명 · 노션상 진행중 ${people(ACTIVE)}명 · 검토 대기 ${reviews}건 · 정기/예약 대기 ${people(PLAN)}명" + if (rest > 0) " · 휴식중 ${rest}명" else "")
     }
 
     fun statusColor(status: String?): Int = when (status) {
+        REST -> 0xFFB1A7FF.toInt()
         PLAN -> 0xFF65F1CA.toInt()
         ACTIVE -> 0xFF8CB7FF.toInt()
         "검토 대기" -> 0xFFD3A6FF.toInt()
