@@ -17,7 +17,7 @@ import android.widget.RemoteViews
 private fun legend() = android.text.SpannableStringBuilder().apply {
     listOf(TaskPresentation.ACTIVE to "진행", "실행 대기" to "실행 대기",
         "검토 대기" to "검토", TaskPresentation.PLAN to "예약·정기",
-        "보류" to "보류", "업무 없음" to "없음", "분류 미확인" to "미확인").forEach { (status, label) ->
+        "보류" to "보류", TaskPresentation.REST to "휴식", "업무 없음" to "없음", "분류 미확인" to "미확인").forEach { (status, label) ->
         if (isNotEmpty()) append("  ")
         append("●", android.text.style.ForegroundColorSpan(TaskPresentation.statusColor(status)), 33)
         append(" $label")
@@ -59,7 +59,7 @@ class TaskWidgetProvider : AppWidgetProvider() {
                 val snapshot = (TaskSnapshotStore(context).read() as? SnapshotRead.Ready)?.snapshot
                 val message = if (snapshot == null) failure ?: context.getString(R.string.not_connected)
                 else {
-                    val dashboard = TaskPresentation.dashboard(snapshot.tasks,snapshot.agents)
+                    val dashboard = TaskPresentation.dashboard(snapshot.tasks,snapshot.agents,snapshot.agentLimits)
                     setTextViewText(R.id.summary,dashboard.summary)
                     val time = DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(snapshot.fetchedAt))
                     val error = failure?.let { "실패 · $it · " }.orEmpty()
@@ -89,7 +89,7 @@ class Rows : android.widget.RemoteViewsService() {
             "검토 대기" -> "📄"
             "보류" -> "⏸️"
             "실행 대기" -> "⌛"
-            "업무 없음" -> "💤"
+            "업무 없음", TaskPresentation.REST -> "💤"
             else -> "❓"
         }
         val frames = if (status == "보류" || status == "분류 미확인") 1 else 2
@@ -98,7 +98,7 @@ class Rows : android.widget.RemoteViewsService() {
             val bitmap = Bitmap.createBitmap(108,108,Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
             val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-            val sleeping = status == "업무 없음"
+            val sleeping = status == "업무 없음" || status == TaskPresentation.REST
             val lift = if (status == TaskPresentation.ACTIVE) step*9 else step*4
             canvas.save()
             if (sleeping) canvas.rotate(-22f,48f,60f)
@@ -123,7 +123,7 @@ class Rows : android.widget.RemoteViewsService() {
         override fun onDestroy() { rows = emptyList() }
         override fun onDataSetChanged() {
             val state = TaskSnapshotStore(applicationContext).read() as? SnapshotRead.Ready
-            rows = state?.snapshot?.let { TaskPresentation.dashboard(it.tasks,it.agents).rows }.orEmpty()
+            rows = state?.snapshot?.let { TaskPresentation.dashboard(it.tasks,it.agents,it.agentLimits).rows }.orEmpty()
         }
         override fun getCount() = rows.size
         override fun getViewTypeCount() = 1
@@ -150,7 +150,9 @@ class Rows : android.widget.RemoteViewsService() {
                 setInt(R.id.title,"setMaxLines",if(h >= font*3.1*resources.configuration.fontScale) 2 else 1)
                 portrait(task)
                 setTextViewText(R.id.agent,task.agent)
-                setTextViewText(R.id.title,task.title.replaceFirst(Regex("^\\[(MEET-|[A-Z]+-MAIL-)[^]]+]\\s*"),""))
+                val workTitle = task.title.replaceFirst(Regex("^\\[(MEET-|[A-Z]+-MAIL-)[^]]+]\\s*"),"")
+                setTextViewText(R.id.title,"잔여 ${TaskPresentation.percent(task.quota)} · $workTitle")
+                setContentDescription(R.id.title, "$workTitle · ${TaskPresentation.quotaDetail(task.quota)}")
                 setTextViewText(R.id.status,"●")
                 setContentDescription(R.id.status,task.counts.ifEmpty { task.status ?: "미확인" })
                 setTextColor(R.id.status,TaskPresentation.statusColor(task.status))

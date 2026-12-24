@@ -26,6 +26,23 @@ function classification(p) {
   return kind ? "unknown" : null;
 }
 
+const limitAgents = { DOT:"Dot", MUSE:"Muse", PICKLE:"Pickle", MAKDUNGI:"막둥이", KEYRING:"Keyring", CUE:"Cue" };
+function limitKey(title) {
+  return /^\[AGENT-LIMIT-(DOT|MUSE|PICKLE|MAKDUNGI|KEYRING|CUE)\]/.exec(title)?.[1];
+}
+function mapLimit(page, task, key) {
+  if (task.agent !== limitAgents[key]) return null;
+  const p = page.properties;
+  const value = p["잔여 한도(%)"]?.number;
+  return {
+    agent: task.agent, resting: task.status === "쉬는중",
+    remaining: typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100 ? value : null,
+    basis: textOf(p["한도 기준"]) || null,
+    checkedAt: p["한도 확인 시각"]?.date?.start ?? null,
+    resetAt: p["한도 초기화 예정"]?.date?.start ?? null,
+    url: task.url ?? null,
+  };
+}
 export function mapPage(page) {
   const properties = page.properties ?? {};
   const kind = classification(properties);
@@ -46,6 +63,7 @@ export function mapPage(page) {
 // agent as idle from a partial result.
 export async function fetchAllTasks({ token, dataSourceId, fetchImpl = fetch }) {
   const tasks = [];
+  const limits = new Map();
   const seenCursors = new Set();
   let cursor;
   do {
@@ -67,7 +85,19 @@ export async function fetchAllTasks({ token, dataSourceId, fetchImpl = fetch }) 
       const p = page.properties;
       if (!p?.["업무명"]?.title || !p["상태"] || !p["담당 AI"]) throw Error("Invalid task schema");
       const task = mapPage(page);
-      if (task.status !== "완료" && task.kind !== "guide") tasks.push(task);
+      const key = limitKey(task.title);
+      if (key) {
+        const value = mapLimit(page, task, key);
+        if (value) {
+          const previous = limits.get(key);
+          // Duplicate dedicated records are resolved by latest observation/edit, not reset time.
+          const timestamp = Date.parse(page.last_edited_time ?? value.checkedAt ?? "") || 0;
+          if (!previous || timestamp > previous.timestamp ||
+              (timestamp === previous.timestamp && value.resting && !previous.value.resting)) {
+            limits.set(key, {value, timestamp});
+          }
+        }
+      } else if (task.status !== "완료" && task.kind !== "guide") tasks.push(task);
     }
     if (!body.has_more) break;
     if (!body.next_cursor || seenCursors.has(body.next_cursor)) {
@@ -76,5 +106,5 @@ export async function fetchAllTasks({ token, dataSourceId, fetchImpl = fetch }) 
     seenCursors.add(body.next_cursor);
     cursor = body.next_cursor;
   } while (true);
-  return {tasks};
+  return {tasks, agentLimits: Array.from(limits.values(), x => x.value)};
 }

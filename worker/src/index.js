@@ -93,7 +93,7 @@ export class Account {
     const options = (await response.json()).properties?.["담당 AI"]?.select?.options
     if (!Array.isArray(options)) throw Error("Missing agent options")
     const agents = options.map(o=>o.name).filter(name=>!/^(gemini|제미나이|gpt)$/i.test(name.trim()))
-    const {tasks} = await fetchAllTasks({token:token.access,dataSourceId})
-    return {agents,tasks:tasks.filter(task=>agents.includes(task.agent))}
+    const {tasks, agentLimits} = await fetchAllTasks({token:token.access,dataSourceId})
+    return {agents,tasks:tasks.filter(task=>agents.includes(task.agent)),agentLimits:agentLimits.filter(limit=>agents.includes(limit.agent))}
   }
 }
