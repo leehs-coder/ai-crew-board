@@ -1,0 +1,96 @@
+name: Android release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'APK version tag (for example v0.8.0), must match versionName'
+        required: true
+        type: string
+
+env:
+  RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Require a release from main
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            test "$GITHUB_REF" = "refs/heads/main"
+          fi
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;34.0.0 build-tools;35.0.0'
+      - name: Build APK with stable signing key
+        working-directory: android
+        env:
+          ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_RELEASE_KEYSTORE_BASE64" && test -n "$ANDROID_RELEASE_KEY_PASSWORD" || { echo 'Stable release signing secrets are required'; exit 1; }
+          umask 077
+          export ANDROID_RELEASE_STORE_FILE="$RUNNER_TEMP/ai-crew-board-release.p12"
+          trap 'rm -f "$ANDROID_RELEASE_STORE_FILE"' EXIT
+          printf '%s' "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_RELEASE_STORE_FILE"
+          ./gradlew testDebugUnitTest lintDebug assembleRelease
+      - name: Verify signed APK and create update manifest
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          cp android/app/build/outputs/apk/release/app-release.apk release-assets/ai-crew-board.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify release-assets/ai-crew-board.apk
+          python3 scripts/create-update-manifest.py --apk release-assets/ai-crew-board.apk --aapt "$ANDROID_HOME/build-tools/35.0.0/aapt" --tag "$RELEASE_TAG" --output release-assets/ai-crew-board-update.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-release-assets
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-release-assets
+          path: release-assets
+      - name: Publish Android Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            test "$GITHUB_REF" = "refs/heads/main"
+            # On manual dispatch, create the tag at the exact built commit.
+            # A retry may reuse that same lightweight tag; never move an existing tag.
+            if existing="$(gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" --jq '.object.type + ":" + .object.sha' 2>/dev/null)"; then
+              test "$existing" = "commit:$GITHUB_SHA"
+            else
+              gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$RELEASE_TAG" -f sha="$GITHUB_SHA" >/dev/null
+            fi
+          fi
+          gh release create "$RELEASE_TAG" release-assets/ai-crew-board.apk release-assets/ai-crew-board-update.json --verify-tag --generate-notes --latest
