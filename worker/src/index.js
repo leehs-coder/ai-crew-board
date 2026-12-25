@@ -1,4 +1,5 @@
 import {fetchAllTasks} from "./tasks.js"
+import {fetchActivity} from "./activity.js"
 
 function reply(data, status = 200) {
   const headers = {"Cache-Control":"no-store","Referrer-Policy":"no-referrer"}
@@ -94,6 +95,9 @@ export class Account {
     if (!Array.isArray(options)) throw Error("Missing agent options")
     const agents = options.map(o=>o.name).filter(name=>!/^(gemini|제미나이|gpt)$/i.test(name.trim()))
     const {tasks, agentLimits} = await fetchAllTasks({token:token.access,dataSourceId})
-    return {agents,tasks:tasks.filter(task=>agents.includes(task.agent)),agentLimits:agentLimits.filter(limit=>agents.includes(limit.agent))}
+    let activities = [], activityError = null
+    try { activities = await fetchActivity(token.access) }
+    catch { activityError = "활동 DB 조회 실패 · Notion 연결 및 공유 권한 확인" }
+    return {agents,tasks:tasks.filter(task=>agents.includes(task.agent)),agentLimits:agentLimits.filter(limit=>agents.includes(limit.agent)),activities,activityError}
   }
 }

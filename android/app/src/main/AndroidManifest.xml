@@ -24,6 +24,7 @@
             </intent-filter>
         </activity>
         <receiver android:name=".Refresh" android:exported="false"/>
+        <receiver android:name=".ActivityExpiry" android:exported="false"/>
         <receiver android:name=".TaskWidgetProvider" android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

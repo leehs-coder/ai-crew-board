@@ -2,7 +2,7 @@ package com.example.aitaskwidget
 
 data class Task(val agent: String?, val title: String, val status: String?, val url: String?,
     val kind: String? = null, val priority: String? = null, val requested: String = "",
-    val counts: String = "", val quota: AgentLimit? = null)
+    val counts: String = "", val quota: AgentLimit? = null, val activity: AgentActivity? = null)
 
 data class AgentLimit(val agent: String, val resting: Boolean, val remaining: Double?,
     val basis: String? = null, val checkedAt: String? = null, val resetAt: String? = null, val url: String? = null)
@@ -48,12 +48,13 @@ object TaskPresentation {
             else -> 44
         })
 
-    fun dashboard(tasks: List<Task>, agents: List<String> = defaults, limits: List<AgentLimit> = emptyList()): Dashboard {
+    fun dashboard(tasks: List<Task>, agents: List<String> = defaults, limits: List<AgentLimit> = emptyList(), activities: List<AgentActivity> = emptyList()): Dashboard {
         val roster = agents.map { it.trim() }.filter { it.isNotEmpty() &&
             it.lowercase() !in setOf("gpt","gemini","제미나이") }.distinctBy { it.lowercase() }
             .sortedBy { defaults.indexOf(it).takeIf { i -> i >= 0 } ?: Int.MAX_VALUE }
         val display = roster.associateWith { labels[it] ?: it }
         val quotaByAgent = limits.associateBy { it.agent }
+        val activityByAgent = activities.groupBy { it.agent }.filterValues { it.size == 1 }.mapValues { it.value.single() }
         // Older Worker snapshots may still contain dedicated records. Exclude from work counts.
         val fallbackLimits = tasks.filter { matchingLimitCard(it) && it.status == "쉬는중" }.associateBy { it.agent }
         val groups = tasks.filterNot(::isLimitCard).map { it.copy(agent=it.agent?.trim()) }.filter { it.agent in display.keys }.mapNotNull { t ->
@@ -70,11 +71,11 @@ object TaskPresentation {
                     val n = cards.count { it.status == status }
                     if (n > 0) "$status ${n}건" else null
                 }
-                when {
+                (when {
                 quota?.resting == true -> Task(label, REST, REST, quota.url, counts=counts.joinToString(" · "), quota=quota)
                 representative == null -> Task(label,"—","업무 없음",null,quota=quota)
                 else -> representative.copy(agent=label,counts=counts.joinToString(" · "),quota=quota)
-            }
+            }).copy(activity=activityByAgent[agent])
         }
         fun people(status:String) = groups.values.count { list -> list.any { it.status == status } }
         val reviews = groups.values.sumOf { list -> list.count { it.status == "검토 대기" } }

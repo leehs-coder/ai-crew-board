@@ -1,5 +1,11 @@
 # Galaxy AI 업무 위젯
 
+## Agent Activity (0.10.0 준비)
+
+기존 Notion OAuth 연결에 Agent Activity 데이터베이스 읽기 권한이 필요합니다. 기존 Agent Tasks 및 한도 데이터와 별도로 여섯 고정 ID를 검증하여 조회하며, 접근 실패 시 활동은 확인 불가로 표시합니다. DB나 행을 변경하지 않습니다. 활동은 확인 시간과 상태 출처가 유효할 때만 표시되고, 단말에서 만료 시각을 다시 계산합니다. Android의 비정확한 절전 알람과 홈 런처 제한으로 화면의 만료 표시가 지연될 수 있으며, 새로 그리거나 새로고침하면 재계산합니다. 활동 조회에 실패하면 마지막 업무 스냅샷을 유지하되 활동은 확인 불가입니다.
+
+정식 APK는 아래의 기존 서명 및 릴리스 절차를 사용합니다. 디버그 APK는 정식 앱의 업데이트용이 아닙니다.
+
 개인용 단일 계정입니다. Worker 주소와 DEVICE_KEY를 아는 기기는 동일한 Notion 데이터를 읽고 계정을 다시 연결할 수 있습니다. 키는 공유하지 마세요.
 
 1. GitHub Settings → Secrets and variables → Actions에서 CLOUDFLARE_API_TOKEN (대상 계정 Workers 편집), CLOUDFLARE_ACCOUNT_ID를 Secrets에 저장합니다. Variables에 DEPLOY_WORKER=true를 추가하고 Actions → CI → Run workflow(main)를 실행합니다. 이후 main에서 Worker 관련 파일이 바뀐 푸시 또는 명시적인 CI 수동 실행 시에만 검사 성공 후 배포합니다. Android만 변경하면 Worker는 배포하지 않습니다. 기존 ai-task-widget Worker가 있다면 먼저 wrangler.toml 이름을 변경하세요.

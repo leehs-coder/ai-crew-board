@@ -31,5 +31,19 @@ test("reads new and idle agents from Notion and excludes Gemini and GPT", async 
   t.mock.method(globalThis,"fetch",async url=>Response.json(url.endsWith("/query")
     ? {results:["Gemini","GPT"].map(name=>({properties:{업무명:{title:[]},상태:{status:{name:"진행중"}},"담당 AI":{select:{name}}}})),has_more:false}
     : {properties:{"담당 AI":{select:{options:["GPT","Gemini","막둥이","Pickle","New"].map(name=>({name}))}}}}))
-  assert.deepEqual(await a.read({access:"test"}),{agents:["막둥이","Pickle","New"],tasks:[],agentLimits:[]})
+  const data=await a.read({access:"test"})
+  assert.deepEqual({agents:data.agents,tasks:data.tasks,agentLimits:data.agentLimits},{agents:["막둥이","Pickle","New"],tasks:[],agentLimits:[]})
+  assert.equal(data.activities.length,6)
+})
+
+test("activity access failure retains tasks and reports activity unavailable", async t=>{
+  const a = new Account({storage:{}},{DATA_SOURCE_ID:"id"})
+  t.mock.method(globalThis,"fetch",async url=>{
+    if (url.includes("441b2deb-569c-812c-a4be-000bad8fa098")) return new Response('',{status:403})
+    return Response.json(url.endsWith('/query') ? {results:[],has_more:false} : {properties:{"담당 AI":{select:{options:[{name:'Dot'}]}}}})
+  })
+  const result=await a.read({access:'test'})
+  assert.deepEqual(result.agents,['Dot'])
+  assert.deepEqual(result.activities,[])
+  assert.match(result.activityError,/조회 실패/)
 })

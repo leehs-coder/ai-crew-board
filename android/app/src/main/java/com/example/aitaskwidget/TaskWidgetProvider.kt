@@ -59,10 +59,10 @@ class TaskWidgetProvider : AppWidgetProvider() {
                 val snapshot = (TaskSnapshotStore(context).read() as? SnapshotRead.Ready)?.snapshot
                 val message = if (snapshot == null) failure ?: context.getString(R.string.not_connected)
                 else {
-                    val dashboard = TaskPresentation.dashboard(snapshot.tasks,snapshot.agents,snapshot.agentLimits)
+                    val dashboard = TaskPresentation.dashboard(snapshot.tasks,snapshot.agents,snapshot.agentLimits,snapshot.activities)
                     setTextViewText(R.id.summary,dashboard.summary)
                     val time = DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(snapshot.fetchedAt))
-                    val error = failure?.let { "실패 · $it · " }.orEmpty()
+                    val error = (failure ?: snapshot.activityError)?.let { "실패 · $it · " }.orEmpty()
                     "${error}마지막 갱신 $time"
                 }
                 setTextViewText(R.id.message, message)
@@ -70,6 +70,20 @@ class TaskWidgetProvider : AppWidgetProvider() {
             manager.updateAppWidget(id, views)
             manager.notifyAppWidgetViewDataChanged(id,R.id.task_list)
         }
+        val snapshot = (TaskSnapshotStore(context).read() as? SnapshotRead.Ready)?.snapshot
+        val alarm = context.getSystemService(android.app.AlarmManager::class.java)
+        val pending = PendingIntent.getBroadcast(context,0,Intent(context,ActivityExpiry::class.java),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        alarm.cancel(pending)
+        snapshot?.activities?.mapNotNull { ActivityStatus.nextTransition(it) }?.minOrNull()?.let {
+            if (ids.isNotEmpty()) alarm.set(android.app.AlarmManager.RTC, it.toEpochMilli(), pending)
+        }
+    }
+}
+
+class ActivityExpiry : android.content.BroadcastReceiver() {
+    override fun onReceive(context:Context, intent:Intent) {
+        val manager = AppWidgetManager.getInstance(context)
+        TaskWidgetProvider().render(context,manager,manager.getAppWidgetIds(android.content.ComponentName(context,TaskWidgetProvider::class.java)))
     }
 }
 
@@ -82,24 +96,28 @@ class Rows : android.widget.RemoteViewsService() {
         removeAllViews(R.id.avatar)
         val sprite = if (index >= 0) index else task.agent.hashCode().mod(party.size)
         val source = Rect(0,0,512,424).apply { offset(sprite%3*512, if(sprite<3) 0 else 494) }
-        val status = task.status
-        val icon = when(status) {
-            TaskPresentation.ACTIVE -> "💻"
-            TaskPresentation.PLAN -> "⏰"
-            "검토 대기" -> "📄"
-            "보류" -> "⏸️"
-            "실행 대기" -> "⌛"
-            "업무 없음", TaskPresentation.REST -> "💤"
-            else -> "❓"
-        }
-        val frames = if (status == "보류" || status == "분류 미확인") 1 else 2
+        val status = ActivityStatus.present(task.activity).status
+        val frames = if (status == "확인 불가") 1 else 4
         repeat(frames) { step ->
+            val icon = when(status) {
+                "작업 중" -> if (step % 2 == 0) "💻" else "✨"
+                "채팅 중" -> if (step % 2 == 0) "💬" else "⋯"
+                "응답 대기" -> if (step < 2) "⌛" else "⏳"
+                "휴식 중" -> if (step < 2) "💤" else "z"
+                else -> "❔"
+            }
             val frame = RemoteViews(packageName,R.layout.pose)
             val bitmap = Bitmap.createBitmap(108,108,Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
             val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-            val sleeping = status == "업무 없음" || status == TaskPresentation.REST
-            val lift = if (status == TaskPresentation.ACTIVE) step*9 else step*4
+            val sleeping = status == "휴식 중"
+            val lift = when(status) {
+                "작업 중" -> if (step % 2 == 0) 0 else 5
+                "채팅 중" -> listOf(0,4,7,4)[step]
+                "응답 대기" -> if (step < 2) 0 else 2
+                "휴식 중" -> if (step < 2) 0 else 2
+                else -> 0
+            }
             canvas.save()
             if (sleeping) canvas.rotate(-22f,48f,60f)
             canvas.drawBitmap(sheet,source,Rect(0,19-lift,96,99-lift),paint)
@@ -123,7 +141,8 @@ class Rows : android.widget.RemoteViewsService() {
         override fun onDestroy() { rows = emptyList() }
         override fun onDataSetChanged() {
             val state = TaskSnapshotStore(applicationContext).read() as? SnapshotRead.Ready
-            rows = state?.snapshot?.let { TaskPresentation.dashboard(it.tasks,it.agents,it.agentLimits).rows }.orEmpty()
+            val error = getSharedPreferences("task_snapshot", Context.MODE_PRIVATE).getString("error",null)
+            rows = state?.snapshot?.let { TaskPresentation.dashboard(it.tasks,it.agents,it.agentLimits,if (error == null && it.activityError == null) it.activities else emptyList()).rows }.orEmpty()
         }
         override fun getCount() = rows.size
         override fun getViewTypeCount() = 1
@@ -151,7 +170,10 @@ class Rows : android.widget.RemoteViewsService() {
                 portrait(task)
                 setTextViewText(R.id.agent,task.agent)
                 val workTitle = task.title.replaceFirst(Regex("^\\[(MEET-|[A-Z]+-MAIL-)[^]]+]\\s*"),"")
-                setTextViewText(R.id.title,"잔여 ${TaskPresentation.percent(task.quota)} · $workTitle")
+                setTextViewText(R.id.title,"${task.status} · 잔여 ${TaskPresentation.percent(task.quota)} · $workTitle")
+                val activity = ActivityStatus.present(task.activity)
+                setTextViewText(R.id.activity, "${activity.status} · ${activity.path}" + activity.summary.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty())
+                setContentDescription(R.id.activity, "${activity.status} · ${activity.path} · ${activity.summary} · ${activity.detail}")
                 setContentDescription(R.id.title, "$workTitle · ${TaskPresentation.quotaDetail(task.quota)}")
                 setTextViewText(R.id.status,"●")
                 setContentDescription(R.id.status,task.counts.ifEmpty { task.status ?: "미확인" })

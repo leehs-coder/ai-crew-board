@@ -3,7 +3,7 @@ package com.example.aitaskwidget
 import android.content.Context
 import org.json.JSONObject
 
-data class TaskSnapshot(val tasks: List<Task>, val fetchedAt: Long, val agents: List<String>, val agentLimits: List<AgentLimit> = emptyList())
+data class TaskSnapshot(val tasks: List<Task>, val fetchedAt: Long, val agents: List<String>, val agentLimits: List<AgentLimit> = emptyList(), val activities: List<AgentActivity> = emptyList(), val activityError: String? = null)
 
 sealed interface SnapshotRead {
     data object Missing : SnapshotRead
@@ -66,6 +66,14 @@ class TaskSnapshotStore(context: Context) {
             AgentLimit(agent,item.getBoolean("resting"),remaining,text("basis"),text("checkedAt"),text("resetAt"),text("url"))
         }
         if (limits.map { it.agent }.distinct().size != limits.size) return null
-        return TaskSnapshot(tasks, time, agents, limits)
+        val activities = root.optJSONArray("activities")?.let { array ->
+            (0 until array.length()).mapNotNull { i ->
+                val item = array.optJSONObject(i) ?: return@mapNotNull null
+                val name = item.optString("agent").takeIf { it.isNotBlank() && it != "null" } ?: return@mapNotNull null
+                fun text(key:String) = item.optString(key).takeIf { it.isNotBlank() && it != "null" }
+                AgentActivity(name,text("status"),text("summary"),text("checkedAt"),text("source"),text("url"))
+            }
+        }.orEmpty()
+        return TaskSnapshot(tasks, time, agents, limits, activities, root.optString("activityError").takeIf { it.isNotBlank() && it != "null" })
     }
 }

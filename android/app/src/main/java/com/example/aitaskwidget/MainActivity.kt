@@ -153,9 +153,11 @@ class MainActivity : Activity() {
             val snapshot = (TaskSnapshotStore(this).read() as? SnapshotRead.Ready)?.snapshot
                 ?: return "에이전트 한도 · 아직 확인된 정보 없음"
             val failure = settings().getString("error",null)?.let { "조회 실패 · 마지막 확인 정보\n" }.orEmpty()
-            val rows = TaskPresentation.dashboard(snapshot.tasks,snapshot.agents,snapshot.agentLimits).rows
+            val rows = TaskPresentation.dashboard(snapshot.tasks,snapshot.agents,snapshot.agentLimits,
+                if (prefs.getString("error",null) == null && snapshot.activityError == null) snapshot.activities else emptyList()).rows
             return failure + rows.joinToString("\n\n") {
-                "${it.agent} · ${it.status}\n${TaskPresentation.quotaDetail(it.quota)}"
+                val activity = ActivityStatus.present(it.activity)
+                "${it.agent} · 업무 ${it.status}\n${TaskPresentation.quotaDetail(it.quota)}\n활동 ${activity.status} · ${activity.path} · ${activity.summary}\n${activity.detail}"
             }
         }
         val limitStatus = label(agentStatus(),14f)
