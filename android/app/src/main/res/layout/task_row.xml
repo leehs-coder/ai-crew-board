@@ -9,6 +9,7 @@
     </LinearLayout>
     <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
         <TextView android:id="@+id/title" android:textStyle="bold" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:textColor="#FFFFFFFF" android:textSize="13sp" />
+        <ImageView android:id="@+id/bar" android:layout_width="match_parent" android:layout_height="7dp" android:layout_marginVertical="2dp" android:visibility="gone" android:scaleType="fitXY" android:importantForAccessibility="no"/>
         <TextView android:id="@+id/activity" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:textColor="#FFB9C9EC" android:textSize="11sp" />
     </LinearLayout>
     <ViewFlipper android:id="@+id/avatar" android:layout_width="40dp" android:layout_height="40dp" android:layout_marginEnd="4dp" android:autoStart="true" android:flipInterval="540" />

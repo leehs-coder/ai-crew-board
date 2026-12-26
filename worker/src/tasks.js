@@ -47,7 +47,13 @@ export function mapPage(page) {
   const properties = page.properties ?? {};
   const kind = classification(properties);
   const priority = properties["우선순위"]?.select?.name;
+  // Only explicit scheduled times, never the request date or a clock alone.
+  const slot = textOf(properties["다음 행동"]).match(
+    /(?:^|[;\n])\s*(?:다음 실행(?: 시각)?|공개 예약|예약 게시|예약 시각|정기 보고)\s*[:：]\s*(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}:\d{2}| KST)(?=$|[;\s])/
+  );
+  const scheduledAt = slot && slot[1].replace(" ","T") + (slot[2] === " KST" ? "+09:00" : slot[2]);
   return {
+    ...(scheduledAt && Number.isFinite(Date.parse(scheduledAt)) ? {scheduledAt} : {}),
     ...(kind ? {kind} : {}),
     ...(priority ? {priority} : {}),
     id: page.id,

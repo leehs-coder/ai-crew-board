@@ -64,4 +64,15 @@ class ActivityStatusTest {
         assertTrue(TaskPresentation.totals(rows,now).contains("채팅 1"))
         assertTrue(TaskPresentation.totals(rows,now.plusSeconds(300)).contains("미확인 2"))
     }
+    @Test fun tabsFilterAndSortByKoreanDay() {
+        val a = Task("Dot","a","검토 대기",null,scheduledAt="2026-12-24T15:00:00Z")
+        val tasks = listOf(a.copy(title="b",status="예약 대기",scheduledAt="2026-12-25T14:59:00Z"),
+            a,a.copy(status="완료"),a.copy(status="보류"),a.copy(agent="GPT"),
+            a.copy(status="예약 대기",scheduledAt="2026-12-25T15:00:00Z"))
+        val rows = TaskPresentation.dashboard(tasks).rows
+        assertEquals(listOf("a"),BoardTabs.entries("review",rows,tasks,now).map { it.title })
+        assertEquals(listOf("a","b"),BoardTabs.entries("today",rows,tasks,now).map { it.title })
+        assertEquals("1시간 22분",BoardTabs.span(4920))
+        assertEquals(6,BoardTabs.entries("limits",rows,tasks,now).size)
+    }
 }

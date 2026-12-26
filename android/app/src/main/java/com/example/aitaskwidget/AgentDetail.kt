@@ -13,7 +13,10 @@ class WidgetNavigation : BroadcastReceiver() {
         val id = intent.getIntExtra("widget",0)
         val manager = AppWidgetManager.getInstance(context)
         if (manager.getAppWidgetInfo(id)?.provider != ComponentName(context,TaskWidgetProvider::class.java)) return
+        val prefs = context.getSharedPreferences("widget_pages",0)
+        if (intent.action in BoardTabs.pages) prefs.edit().putString("tab$id",intent.action).apply()
         val selection = when (intent.action) {
+            in BoardTabs.pages -> null
             BACK -> null
             ALL -> ""
             else -> intent.getStringExtra("agentKey") ?: return
@@ -23,8 +26,11 @@ class WidgetNavigation : BroadcastReceiver() {
     }
 }
 
-fun RemoteViews.navigation(context: Context,id: Int,rows: List<Task>,summary: String) {
+fun RemoteViews.navigation(context: Context,id: Int,rows: List<Task>,summary: String, tasks:List<Task> = emptyList()) {
     val prefs = context.getSharedPreferences("widget_pages",0)
+    val tab = prefs.getString("tab$id",null) ?: "home"
+    val now = java.time.Instant.now()
+    val review = BoardTabs.entries("review",rows,tasks,now)
     val page = prefs.getString(id.toString(),null)
     val agent = rows.singleOrNull { it.key == page && page != null }
     val overview = page == "" && rows.isNotEmpty()
@@ -33,6 +39,26 @@ fun RemoteViews.navigation(context: Context,id: Int,rows: List<Task>,summary: St
     fun action(name:String, flags:Int = PendingIntent.FLAG_IMMUTABLE) =
         PendingIntent.getBroadcast(context,id,Intent(context,WidgetNavigation::class.java)
             .setAction(name).putExtra("widget",id),flags or PendingIntent.FLAG_UPDATE_CURRENT)
+    val labels = listOf("전체 현황","확인 필요 ${review.size}","오늘 일정","한도")
+    listOf(R.id.home,R.id.review,R.id.today,R.id.limits).forEachIndexed { i,view ->
+        val active = tab == BoardTabs.pages[i]
+        setTextViewText(view,labels[i])
+        setTextColor(view,if(active) 0xFF72F4CC.toInt() else 0xFFDFE4F0.toInt())
+        setInt(view,"setBackgroundColor",if(active) 0x262AEAC0 else 0)
+        setOnClickPendingIntent(view,action(BoardTabs.pages[i]))
+    }
+    setViewVisibility(R.id.tabs,if(nested) android.view.View.GONE else android.view.View.VISIBLE)
+    setViewVisibility(R.id.live,if(nested) android.view.View.VISIBLE else android.view.View.GONE)
+    if (!nested) setTextViewText(R.id.legend,when(tab) {
+        "limits" -> "잔여 한도 · 초기화까지 남은 시간"
+        "review" -> "검토 대기 ${review.size}건 · 담당자를 눌러 상세 보기"
+        "today" -> {
+            val slots = BoardTabs.entries(tab,rows,tasks,now)
+            val next = slots.mapNotNull { BoardTabs.time(it.scheduledAt) }.firstOrNull { it > now }
+            if (next == null) "오늘 일정 ${slots.size}건 · KST" else "다음 일정까지 "+BoardTabs.span(next.epochSecond-now.epochSecond)
+        }
+        else -> TaskPresentation.totals(rows,now)
+    })
     setTextViewText(R.id.heading,if (nested) "‹  목록" else context.getString(R.string.widget_title))
     setOnClickPendingIntent(R.id.heading,action(if (nested) BACK else ALL))
     setOnClickPendingIntent(R.id.live,action(if (nested) BACK else ALL))
@@ -40,7 +66,7 @@ fun RemoteViews.navigation(context: Context,id: Int,rows: List<Task>,summary: St
     setViewVisibility(R.id.task_list,if (agent == null) android.view.View.VISIBLE else android.view.View.GONE)
     setViewVisibility(R.id.work_list,if (agent == null) android.view.View.GONE else android.view.View.VISIBLE)
     val service = Intent(context,Rows::class.java)
-    service.data = android.net.Uri.Builder().scheme("aitasks").authority(if (overview) "overview" else "rows")
+    service.data = android.net.Uri.Builder().scheme("aitasks").authority(if (overview) "overview" else tab)
         .appendPath(id.toString()).build()
     setRemoteAdapter(R.id.task_list,Intent(service))
     setTextViewText(R.id.live,when {

@@ -2,7 +2,7 @@ package com.example.aitaskwidget
 
 data class Task(val agent: String?, val title: String, val status: String?, val url: String?,
     val kind: String? = null, val priority: String? = null, val requested: String = "",
-    val counts: String = "", val quota: AgentLimit? = null, val activity: AgentActivity? = null, val key: String? = null)
+    val counts: String = "", val quota: AgentLimit? = null, val activity: AgentActivity? = null, val key: String? = null, val scheduledAt: String? = null)
 
 data class AgentLimit(val agent: String, val resting: Boolean, val remaining: Double?,
     val basis: String? = null, val checkedAt: String? = null, val resetAt: String? = null, val url: String? = null)

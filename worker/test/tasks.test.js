@@ -11,6 +11,17 @@ function page(id, agent, status) {
   } };
 }
 
+test("timeline requires an explicitly labeled timestamp with timezone", () => {
+  const card=page("a","Muse","예약 대기");
+  const next = plain_text => {
+    card.properties["다음 행동"]={rich_text:[{plain_text}]};
+    return mapPage(card).scheduledAt;
+  };
+  assert.equal(next("내일 08:00"),undefined);
+  assert.equal(next("공개 예약: 2026-12-26 20:00 KST"),"2026-12-26T20:00+09:00");
+  assert.equal(next("다음 실행 시각: 2026-12-26T11:00:00Z"),"2026-12-26T11:00:00Z");
+});
+
 test("extracts the existing Notion properties without inventing values", () => {
   assert.deepEqual(mapPage(page("one", "Muse", "진행중")), {
     id: "one", title: "업무 one", agent: "Muse", status: "진행중",

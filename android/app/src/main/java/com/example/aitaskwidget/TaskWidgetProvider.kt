@@ -27,7 +27,7 @@ private fun legend() = android.text.SpannableStringBuilder().apply {
 class TaskWidgetProvider : AppWidgetProvider() {
     override fun onDeleted(context:Context, ids:IntArray) {
         context.getSharedPreferences("widget_pages",0).edit().apply {
-            ids.forEach { remove(it.toString()) }
+            ids.forEach { remove(it.toString()); remove("tab$it") }
         }.apply()
     }
 
@@ -65,7 +65,7 @@ class TaskWidgetProvider : AppWidgetProvider() {
                     val dashboard = TaskPresentation.dashboard(snapshot.tasks,snapshot.agents,snapshot.agentLimits,snapshot.activities)
                     val rows = if (failure == null && snapshot.activityError == null) dashboard.rows
                         else dashboard.rows.map { it.copy(activity=null) }
-                    navigation(context,id,rows,dashboard.summary)
+                    navigation(context,id,rows,dashboard.summary,snapshot.tasks)
                     val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(snapshot.fetchedAt))
                     val error = (failure ?: snapshot.activityError)?.let { "실패 · $it · " }.orEmpty()
                     "${error}$time 기준"
@@ -80,7 +80,19 @@ class TaskWidgetProvider : AppWidgetProvider() {
         val alarm = context.getSystemService(android.app.AlarmManager::class.java)
         val pending = PendingIntent.getBroadcast(context,0,Intent(context,ActivityExpiry::class.java),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         alarm.cancel(pending)
-        snapshot?.activities?.mapNotNull { ActivityStatus.nextTransition(it) }?.minOrNull()?.let {
+        val now = java.time.Instant.now()
+        val deadlines = snapshot?.activities.orEmpty().mapNotNull { ActivityStatus.nextTransition(it,now) }.toMutableList()
+        val pages = context.getSharedPreferences("widget_pages",0)
+        val tabs = manager.getAppWidgetIds(android.content.ComponentName(context,TaskWidgetProvider::class.java))
+            .map { pages.getString("tab$it","home") }
+        if ("today" in tabs) {
+            snapshot?.tasks?.mapNotNull { BoardTabs.time(it.scheduledAt) }?.filter { it > now }?.let { deadlines.addAll(it) }
+        }
+        if ("limits" in tabs) snapshot?.agentLimits?.mapNotNull { BoardTabs.time(it.resetAt) }
+            ?.filter { it > now }?.let { deadlines.addAll(it) }
+        if (deadlines.isNotEmpty()) deadlines.add(now.plusSeconds(300))
+        if ("today" in tabs) deadlines.add(now.atZone(BoardTabs.kst).toLocalDate().plusDays(1).atStartOfDay(BoardTabs.kst).toInstant())
+        deadlines.minOrNull()?.let {
             if (ids.isNotEmpty()) alarm.set(android.app.AlarmManager.RTC, it.toEpochMilli(), pending)
         }
     }
@@ -119,7 +131,7 @@ class Sprites(private val resources: android.content.res.Resources) {
         val source = Rect(0,0,512,424).apply { offset(sprite%3*512, if(sprite<3) 0 else 494) }
         val frames = if (status == "확인 불가") 1 else 4
         return List(frames) { step ->
-            val icon = when(status) {
+            val icon = if (task.status == "검토 대기" && status == "응답 대기") "📄" else when(status) {
                 "작업 중" -> if (step % 2 == 0) "💻" else "✨"
                 "채팅 중" -> if (step % 2 == 0) "💬" else "⋯"
                 "응답 대기" -> if (step < 2) "⌛" else "⏳"
@@ -145,7 +157,7 @@ class Sprites(private val resources: android.content.res.Resources) {
             paint.textSize = 37f
             paint.color = android.graphics.Color.WHITE
             canvas.save()
-            if (status == "응답 대기") canvas.rotate(listOf(0f,0f,90f,180f)[step],82f,82f)
+            if (status == "응답 대기" && icon != "📄") canvas.rotate(listOf(0f,0f,90f,180f)[step],82f,82f)
             val top = sleeping || status == "채팅 중"
             canvas.drawText(icon,60f,if (top) 46f-lift-step*2 else 96f,paint)
             canvas.restore()
@@ -196,7 +208,8 @@ class Rows : android.widget.RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent) = object : RemoteViewsFactory {
         private val widgetId = intent.data?.lastPathSegment?.toIntOrNull() ?: 0
         private val key = intent.data?.getQueryParameter("key")
-        private val overview = intent.data?.authority == "overview"
+        private val tab = intent.data?.authority ?: "home"
+        private val overview = tab == "overview"
         private var work = emptyList<Task>()
         private var rows = emptyList<Task>()
         override fun onCreate() = onDataSetChanged()
@@ -205,12 +218,13 @@ class Rows : android.widget.RemoteViewsService() {
             val state = TaskSnapshotStore(applicationContext).read() as? SnapshotRead.Ready
             val error = getSharedPreferences("task_snapshot", Context.MODE_PRIVATE).getString("error",null)
             rows = state?.snapshot?.let { TaskPresentation.dashboard(it.tasks,it.agents,it.agentLimits,if (error == null && it.activityError == null) it.activities else emptyList()).rows }.orEmpty()
+            if (key == null) rows = BoardTabs.entries(tab,rows,state?.snapshot?.tasks.orEmpty(),java.time.Instant.now())
             if (key != null) {
                 rows = rows.filter { it.key == key }
                 work = if (rows.isEmpty()) emptyList() else TaskPresentation.workFor(state!!.snapshot.tasks,key)
             }
         }
-        override fun getCount() = rows.size + work.size
+        override fun getCount() = if (key == null && rows.isEmpty()) 1 else rows.size + work.size
         override fun getViewTypeCount() = 3
         override fun hasStableIds() = false
         override fun getItemId(position: Int) = position.toLong()
@@ -227,18 +241,25 @@ class Rows : android.widget.RemoteViewsService() {
                     if (linked) setOnClickFillInIntent(R.id.work,Intent().putExtra("url",card.url))
                 }
             }
+            if (rows.isEmpty()) return RemoteViews(packageName,R.layout.work_item).apply {
+                setTextViewText(R.id.work,when(tab) {
+                    "review" -> "검토 대기 중인 업무가 없습니다"
+                    "today" -> "오늘 날짜와 시각이 지정된 일정이 없습니다"
+                    else -> "표시할 에이전트가 없습니다"
+                })
+            }
             val task = rows.getOrNull(position) ?: return null
             return RemoteViews(packageName,R.layout.task_row).apply {
                 val opts = AppWidgetManager.getInstance(applicationContext).getAppWidgetOptions(widgetId)
                 val landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
                 val height = opts.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 360)
                 val width = opts.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 340)
-                val h = maxOf(TaskPresentation.rowHeight(rows.size,height-98-rows.size), kotlin.math.ceil(39 * resources.configuration.fontScale).toInt())
+                val h = maxOf(TaskPresentation.rowHeight(rows.size,height-110-rows.size), kotlin.math.ceil(39 * resources.configuration.fontScale).toInt())
                 val font = if (width < 310 || h < 38) 12f else if (rows.size <= 4) 15f else 13f
                 val dp = android.util.TypedValue.COMPLEX_UNIT_DIP
                 if (android.os.Build.VERSION.SDK_INT >= 31) {
                     setViewLayoutHeight(R.id.row,h.toFloat(),dp)
-                    val size = minOf(h-2,if(width < 310) 42 else 58).toFloat()
+                    val size = minOf(h-2,if(width < 310) 42 else 64).toFloat()
                     setViewLayoutHeight(R.id.avatar,size,dp)
                     setViewLayoutWidth(R.id.avatar,size,dp)
                 }
@@ -250,7 +271,7 @@ class Rows : android.widget.RemoteViewsService() {
                     addView(R.id.avatar,RemoteViews(packageName,R.layout.pose).apply { setImageViewBitmap(R.id.pose,bitmap) })
                 }
                 val detail = Intent().putExtra("agentKey",task.key)
-                listOf(R.id.title,R.id.avatar,R.id.agent,R.id.activity,R.id.quota,R.id.meter).forEach {
+                listOf(R.id.bar,R.id.title,R.id.avatar,R.id.agent,R.id.activity,R.id.quota,R.id.meter).forEach {
                     setOnClickFillInIntent(it,detail)
                 }
                 val remaining = task.quota?.remaining
@@ -263,15 +284,50 @@ class Rows : android.widget.RemoteViewsService() {
                 setViewVisibility(R.id.quota,if (quota == null) android.view.View.GONE else android.view.View.VISIBLE)
                 setTextViewText(R.id.quota,quota.orEmpty())
                 setTextViewText(R.id.title,primary)
-                val age = activity.detail.substringBefore(" KST").substringAfterLast(" ","")
-                val line = if (age.isEmpty() || activity.status == "확인 불가") secondary
-                    else listOf(activity.status,activity.path,"$age 보고").joinToString(" · ")
+                val now = java.time.Instant.now()
+                val age = BoardTabs.time(task.activity?.checkedAt)?.let { BoardTabs.span(now.epochSecond-it.epochSecond) }
+                val line = if (age == null || activity.status == "확인 불가") secondary
+                    else listOf(activity.status,activity.path,"$age 전").joinToString(" · ")
+                setViewVisibility(R.id.activity,android.view.View.VISIBLE)
                 setTextViewText(R.id.activity,line)
+                setViewVisibility(R.id.bar,android.view.View.GONE)
+                setViewVisibility(R.id.status,android.view.View.VISIBLE)
+                setTextColor(R.id.title,-1)
+                when(tab) {
+                    "limits" -> {
+                        setViewVisibility(R.id.meter,android.view.View.GONE)
+                        if (remaining != null) {
+                            setViewVisibility(R.id.bar,android.view.View.VISIBLE)
+                            setImageViewBitmap(R.id.bar,gauge(remaining))
+                        }
+                        val reset = BoardTabs.time(task.quota?.resetAt)
+                        val countdown = when {
+                            reset == null -> "초기화 시각 미확인"
+                            reset <= now -> "초기화 시각 경과 · 새로고침 필요"
+                            else -> "초기화까지 "+BoardTabs.span(reset.epochSecond-now.epochSecond)
+                        }
+                        setTextViewText(R.id.title,if (remaining == null) "한도 미확인" else countdown)
+                        setTextViewText(R.id.activity,if (remaining == null) countdown else "")
+                        setViewVisibility(R.id.activity,if (remaining == null) android.view.View.VISIBLE else android.view.View.GONE)
+                        setTextViewText(R.id.quota,percent ?: "미확인")
+                        setViewVisibility(R.id.quota,android.view.View.VISIBLE)
+                    }
+                    "review" -> setTextViewText(R.id.activity,"검토 대기 · 상세 보기 ›")
+                    "today" -> {
+                        val at = BoardTabs.time(task.scheduledAt)!!
+                        val next = rows.firstOrNull { (BoardTabs.time(it.scheduledAt) ?: now) > now }
+                        setTextViewText(R.id.activity,BoardTabs.clock(at)+if(at > now) " · 예정" else " · 예정 시각 경과")
+                        setTextColor(R.id.title,if (task === next) 0xFF65F1CA.toInt() else -1)
+                    }
+                }
+                if (tab != "limits") setViewVisibility(R.id.quota,android.view.View.GONE)
+                if (tab != "limits") setViewVisibility(R.id.meter,android.view.View.GONE)
                 setContentDescription(R.id.activity, "${activity.status} · ${activity.path} · ${activity.summary} · ${activity.detail}")
                 setContentDescription(R.id.title, "$primary · ${TaskPresentation.quotaDetail(task.quota)}")
                 setTextViewText(R.id.status,"●")
                 setContentDescription(R.id.status,task.counts.ifEmpty { task.status ?: "미확인" })
                 setTextColor(R.id.status,TaskPresentation.statusColor(task.status))
+                if (tab == "limits") setViewVisibility(R.id.status,android.view.View.GONE)
                 if (overview) setTextViewText(R.id.activity,task.counts.ifBlank { "업무 없음" })
             }
         }

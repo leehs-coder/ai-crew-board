@@ -44,6 +44,7 @@ class TaskSnapshotStore(context: Context) {
             Task(
                 agent = item.optString("agent").takeIf { it.isNotBlank() && it != "null" },
                 title = item.getString("title"),
+                scheduledAt = item.opt("scheduledAt") as? String,
                 kind = item.optString("kind"),
                 priority = item.optString("priority"),
                 requested = item.optString("requestedAt").removePrefix("null"),
