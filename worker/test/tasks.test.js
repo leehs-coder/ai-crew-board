@@ -11,6 +11,27 @@ function page(id, agent, status) {
   } };
 }
 
+test("exclude operational completions without dropping limits or ordinary work", async () => {
+  const cards = ["[AGENT-OPS-V014-MUSE] 점검","[AGENT-OPS-V014] 점검","운영 (관리용·성과 제외)",
+    "관리","점검","보고","[AGENT-LIMIT-MUSE] (성과 제외)","성과 제외 규칙 개발","[AGENT-OPS-V0140] 일반"]
+    .map((title,i) => {
+      const c = page(String(i),"Muse","완료");
+      c.properties.업무명.title = [{plain_text:title}];
+      c.properties.완료일 = {date:{start:"2026-12-26"}};
+      return c;
+    });
+  cards[3].properties["성과 제외"] = {checkbox:true};
+  cards[4].properties["카드 유형"] = {select:{name:"관리용·성과 제외"}};
+  cards[5].properties["결과 요약"] = {rich_text:[{plain_text:"관리용·일반 성과 제외."}]};
+  cards[6].properties.상태.status.name = "쉬는중";
+  cards[6].properties["잔여 한도(%)"] = {number:18};
+  const result = await fetchAllTasks({token:"test",dataSourceId:"x",
+    fetchImpl:async()=>Response.json({results:cards,has_more:false})});
+  assert.deepEqual(result.completions.map(c=>c.id),["7","8"]);
+  assert.equal(result.agentLimits[0].remaining,18);
+  assert.equal(result.agentLimits[0].resting,true);
+});
+
 test("completion records are unique and deadlines are not schedule slots", async()=>{
   const done=page("a","Muse","완료"), open=page("b","Dot","실행 대기");
   done.properties.완료일={date:{start:"2026-12-26"}};

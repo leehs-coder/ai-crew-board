@@ -8,6 +8,17 @@ function textOf(property) {
   return segments.map((segment) => segment.plain_text ?? "").join("");
 }
 
+// Apply only to completion events; limit records and open work retain their own paths.
+function excludedFromPerformance(title, p) {
+  if (/^\s*\[?AGENT-OPS-V014(?=[-\]\s]|$)/i.test(title) ||
+      p["성과 제외"]?.checkbox === true) return true;
+  const marker = /(?:^|[\s([·,;:])(?:일반\s*)?성과\s*제외(?=$|[)\].,;!\n]|\s*$)/m;
+  return marker.test(title) || ["카드 유형","업무 유형","결과 요약","다음 행동"].some(name => {
+    const field = p[name];
+    return marker.test(field?.select?.name ?? field?.status?.name ?? textOf(field));
+  });
+}
+
 function classification(p) {
   const type = p["카드 유형"] ?? p["업무 유형"];
   const kind = type?.select?.name ?? type?.status?.name ?? textOf(type);
@@ -108,7 +119,7 @@ export async function fetchAllTasks({ token, dataSourceId, fetchImpl = fetch }) 
         }
       } else if (task.kind !== "guide") {
         if (task.status !== "완료") tasks.push(task);
-        else if (task.id && !/^\[AGENT-LIMIT-/.test(task.title)) {
+        else if (task.id && !/^\[AGENT-LIMIT-/.test(task.title) && !excludedFromPerformance(task.title,p)) {
           completions.set(task.id, {id:task.id,agent:task.agent,at:p["완료일"]?.date?.start ?? null});
         }
       }
