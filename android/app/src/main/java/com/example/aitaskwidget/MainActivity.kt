@@ -116,11 +116,6 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (intent.action == "openTask") {
-            intent.getStringExtra("agentKey")?.let {
-                startActivity(Intent(this,AgentDetail::class.java).putExtra("agentKey",it))
-                finish()
-                return
-            }
             val uri = intent.getStringExtra("url")?.let(Uri::parse)
             if (uri?.scheme == "https" && uri.host in listOf("www.notion.so","notion.so","app.notion.com","www.notion.com","notion.com")) {
                 startActivity(Intent(Intent.ACTION_VIEW,uri))

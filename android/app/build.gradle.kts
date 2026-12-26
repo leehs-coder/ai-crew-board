@@ -10,8 +10,8 @@ android {
         applicationId = "com.example.aitaskwidget"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.12.0"
+        versionCode = 13
+        versionName = "0.12.1"
     }
     val releaseStore = System.getenv("ANDROID_RELEASE_STORE_FILE")
     val releasePassword = System.getenv("ANDROID_RELEASE_KEY_PASSWORD")

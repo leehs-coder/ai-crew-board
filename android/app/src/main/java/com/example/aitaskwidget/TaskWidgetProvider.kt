@@ -25,6 +25,12 @@ private fun legend() = android.text.SpannableStringBuilder().apply {
 }
 
 class TaskWidgetProvider : AppWidgetProvider() {
+    override fun onDeleted(context:Context, ids:IntArray) {
+        context.getSharedPreferences("widget_pages",0).edit().apply {
+            ids.forEach { remove(it.toString()) }
+        }.apply()
+    }
+
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         render(context,manager,ids)
     }
@@ -49,23 +55,17 @@ class TaskWidgetProvider : AppWidgetProvider() {
                 val dots = context.dotsIntent() ?: Intent(context,MainActivity::class.java).setAction("chooseDots")
                 setOnClickPendingIntent(R.id.dots, PendingIntent.getActivity(context,id,dots,PendingIntent.FLAG_IMMUTABLE))
                 setOnClickPendingIntent(R.id.message, setup)
-                val service = Intent(context, Rows::class.java)
-                service.data = android.net.Uri.parse("aitasks://rows/$id")
                 setTextViewText(R.id.legend,legend())
-                setTextViewText(R.id.live,"")
-                setRemoteAdapter(R.id.task_list, service)
-                setPendingIntentTemplate(R.id.task_list, PendingIntent.getActivity(context,id,
-                    Intent(context,MainActivity::class.java).setAction("openTask"),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE))
                 val snapshot = (TaskSnapshotStore(context).read() as? SnapshotRead.Ready)?.snapshot
-                val message = if (snapshot == null) failure ?: context.getString(R.string.not_connected)
+                val message = if (snapshot == null) {
+                    navigation(context,id,emptyList(),"")
+                    failure ?: context.getString(R.string.not_connected)
+                }
                 else {
                     val dashboard = TaskPresentation.dashboard(snapshot.tasks,snapshot.agents,snapshot.agentLimits,snapshot.activities)
                     val rows = if (failure == null && snapshot.activityError == null) dashboard.rows
                         else dashboard.rows.map { it.copy(activity=null) }
-                    setTextViewText(R.id.live,TaskPresentation.totals(rows))
-                    setOnClickPendingIntent(R.id.live,PendingIntent.getActivity(context,id,
-                        Intent(context,AgentDetail::class.java),PendingIntent.FLAG_IMMUTABLE))
+                    navigation(context,id,rows,dashboard.summary)
                     val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(snapshot.fetchedAt))
                     val error = (failure ?: snapshot.activityError)?.let { "실패 · $it · " }.orEmpty()
                     "${error}$time 기준"
@@ -74,6 +74,7 @@ class TaskWidgetProvider : AppWidgetProvider() {
             }
             manager.updateAppWidget(id, views)
             manager.notifyAppWidgetViewDataChanged(id,R.id.task_list)
+            manager.notifyAppWidgetViewDataChanged(id,R.id.work_list)
         }
         val snapshot = (TaskSnapshotStore(context).read() as? SnapshotRead.Ready)?.snapshot
         val alarm = context.getSystemService(android.app.AlarmManager::class.java)
@@ -175,8 +176,28 @@ fun gauge(percent: Double): Bitmap {
 
 class Rows : android.widget.RemoteViewsService() {
     private val sprites by lazy { Sprites(resources) }
+    private fun profile(row:Task) = RemoteViews(packageName,R.layout.profile).apply {
+        val a = ActivityStatus.present(row.activity)
+        removeAllViews(R.id.avatar)
+        sprites.frames(row,a.status).forEach { bitmap ->
+            addView(R.id.avatar,RemoteViews(packageName,R.layout.pose).apply { setImageViewBitmap(R.id.pose,bitmap) })
+        }
+        setTextViewText(R.id.bio,listOfNotNull(
+            a.summary.takeIf { it.isNotBlank() }?.let(TaskPresentation::clean),
+            a.path.takeUnless { it == "경로 미확인" },row.activity?.source,
+            a.detail.substringBefore(" · "),if (row.quota?.resting == true) "한도 휴식" else null,
+            TaskPresentation.quotaDetail(row.quota)
+        ).joinToString("\n"))
+        val remaining = row.quota?.remaining
+        setViewVisibility(R.id.meter,if (remaining == null) android.view.View.GONE else android.view.View.VISIBLE)
+        remaining?.let { setImageViewBitmap(R.id.meter,gauge(it)) }
+    }
+
     override fun onGetViewFactory(intent: Intent) = object : RemoteViewsFactory {
         private val widgetId = intent.data?.lastPathSegment?.toIntOrNull() ?: 0
+        private val key = intent.data?.getQueryParameter("key")
+        private val overview = intent.data?.authority == "overview"
+        private var work = emptyList<Task>()
         private var rows = emptyList<Task>()
         override fun onCreate() = onDataSetChanged()
         override fun onDestroy() { rows = emptyList() }
@@ -184,13 +205,28 @@ class Rows : android.widget.RemoteViewsService() {
             val state = TaskSnapshotStore(applicationContext).read() as? SnapshotRead.Ready
             val error = getSharedPreferences("task_snapshot", Context.MODE_PRIVATE).getString("error",null)
             rows = state?.snapshot?.let { TaskPresentation.dashboard(it.tasks,it.agents,it.agentLimits,if (error == null && it.activityError == null) it.activities else emptyList()).rows }.orEmpty()
+            if (key != null) {
+                rows = rows.filter { it.key == key }
+                work = if (rows.isEmpty()) emptyList() else TaskPresentation.workFor(state!!.snapshot.tasks,key)
+            }
         }
-        override fun getCount() = rows.size
-        override fun getViewTypeCount() = 1
+        override fun getCount() = rows.size + work.size
+        override fun getViewTypeCount() = 3
         override fun hasStableIds() = false
         override fun getItemId(position: Int) = position.toLong()
         override fun getLoadingView(): RemoteViews? = null
         override fun getViewAt(position: Int): RemoteViews? {
+            if (key != null) {
+                val agent = rows.singleOrNull() ?: return null
+                if (position == 0) return profile(agent)
+                val card = work.getOrNull(position-1) ?: return null
+                return RemoteViews(packageName,R.layout.work_item).apply {
+                    val uri = card.url?.let(android.net.Uri::parse)
+                    val linked = uri?.scheme == "https" && uri.host in setOf("notion.so","www.notion.so","app.notion.com","notion.com","www.notion.com")
+                    setTextViewText(R.id.work,"${card.status}  ·  ${TaskPresentation.clean(card.title)}" + if (linked) "   Notion ↗" else "")
+                    if (linked) setOnClickFillInIntent(R.id.work,Intent().putExtra("url",card.url))
+                }
+            }
             val task = rows.getOrNull(position) ?: return null
             return RemoteViews(packageName,R.layout.task_row).apply {
                 val opts = AppWidgetManager.getInstance(applicationContext).getAppWidgetOptions(widgetId)
@@ -214,7 +250,7 @@ class Rows : android.widget.RemoteViewsService() {
                     addView(R.id.avatar,RemoteViews(packageName,R.layout.pose).apply { setImageViewBitmap(R.id.pose,bitmap) })
                 }
                 val detail = Intent().putExtra("agentKey",task.key)
-                listOf(R.id.avatar,R.id.agent,R.id.activity,R.id.quota,R.id.meter).forEach {
+                listOf(R.id.title,R.id.avatar,R.id.agent,R.id.activity,R.id.quota,R.id.meter).forEach {
                     setOnClickFillInIntent(it,detail)
                 }
                 val remaining = task.quota?.remaining
@@ -236,7 +272,7 @@ class Rows : android.widget.RemoteViewsService() {
                 setTextViewText(R.id.status,"●")
                 setContentDescription(R.id.status,task.counts.ifEmpty { task.status ?: "미확인" })
                 setTextColor(R.id.status,TaskPresentation.statusColor(task.status))
-                setOnClickFillInIntent(R.id.title, Intent().putExtra("url",task.url ?: task.activity?.url?.takeIf { activity.status != "확인 불가" }))
+                if (overview) setTextViewText(R.id.activity,task.counts.ifBlank { "업무 없음" })
             }
         }
     }

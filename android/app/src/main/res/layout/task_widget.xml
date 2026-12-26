@@ -3,7 +3,7 @@
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:background="@drawable/widget_background" android:orientation="vertical" android:paddingHorizontal="10dp" android:paddingVertical="2dp">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
-        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/widget_title" android:textColor="#FFFFFFFF" android:textSize="16sp" android:textStyle="bold" />
+        <TextView android:id="@+id/heading" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/widget_title" android:textColor="#FFFFFFFF" android:textSize="16sp" android:textStyle="bold" />
         <TextView android:id="@+id/message" android:layout_width="0dp" android:layout_weight="1.3" android:gravity="end" android:maxLines="2" android:ellipsize="end" android:layout_height="wrap_content" android:text="@string/not_connected" android:textColor="#FFB6BDCD" android:textSize="11sp" />
         <FrameLayout android:layout_width="40dp" android:layout_height="40dp">
             <ImageButton android:id="@+id/refresh" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/refresh_arrow" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/refresh"/>
@@ -12,6 +12,7 @@
     </LinearLayout>
     <TextView android:id="@+id/live" android:layout_width="match_parent" android:layout_height="23dp" android:gravity="center" android:background="#182EAD9D" android:textColor="#89F5D6" android:maxLines="1" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="8sp" android:autoSizeMaxTextSize="12sp" android:autoSizeStepGranularity="1sp"/>
     <ListView android:id="@+id/task_list" android:divider="#283C4868" android:dividerHeight="1dp" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" />
+    <ListView android:visibility="gone" android:id="@+id/work_list" android:divider="#283C4868" android:dividerHeight="1dp" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
         <TextView android:id="@+id/legend" android:layout_width="0dp" android:layout_weight="1" android:layout_height="32dp" android:gravity="center_vertical" android:maxLines="2" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="8sp" android:autoSizeMaxTextSize="11sp" android:autoSizeStepGranularity="1sp" android:textColor="#FFE0E4EE"/>
         <TextView android:id="@+id/dots" android:layout_width="wrap_content" android:layout_height="32dp" android:gravity="center" android:paddingHorizontal="6dp" android:text="@string/dots" android:textStyle="bold" android:textColor="#FF65F1CA" android:textSize="13sp"/>
