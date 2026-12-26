@@ -52,6 +52,7 @@ class TaskWidgetProvider : AppWidgetProvider() {
                 val service = Intent(context, Rows::class.java)
                 service.data = android.net.Uri.parse("aitasks://rows/$id")
                 setTextViewText(R.id.legend,legend())
+                setTextViewText(R.id.live,"")
                 setRemoteAdapter(R.id.task_list, service)
                 setPendingIntentTemplate(R.id.task_list, PendingIntent.getActivity(context,id,
                     Intent(context,MainActivity::class.java).setAction("openTask"),
@@ -60,7 +61,11 @@ class TaskWidgetProvider : AppWidgetProvider() {
                 val message = if (snapshot == null) failure ?: context.getString(R.string.not_connected)
                 else {
                     val dashboard = TaskPresentation.dashboard(snapshot.tasks,snapshot.agents,snapshot.agentLimits,snapshot.activities)
-                    setTextViewText(R.id.summary,dashboard.summary)
+                    val rows = if (failure == null && snapshot.activityError == null) dashboard.rows
+                        else dashboard.rows.map { it.copy(activity=null) }
+                    setTextViewText(R.id.live,TaskPresentation.totals(rows))
+                    setOnClickPendingIntent(R.id.live,PendingIntent.getActivity(context,id,
+                        Intent(context,AgentDetail::class.java),PendingIntent.FLAG_IMMUTABLE))
                     val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(snapshot.fetchedAt))
                     val error = (failure ?: snapshot.activityError)?.let { "실패 · $it · " }.orEmpty()
                     "${error}$time 기준"
@@ -87,7 +92,7 @@ class ActivityExpiry : android.content.BroadcastReceiver() {
     }
 }
 
-class Rows : android.widget.RemoteViewsService() {
+class Sprites(private val resources: android.content.res.Resources) {
     private val party = listOf("뮤즈","닷","키링","큐","피클","막둥이")
     private val sheet by lazy {
         // Key out only the dark violet backdrop, retaining black sprite outlines.
@@ -106,13 +111,13 @@ class Rows : android.widget.RemoteViewsService() {
         bitmap
     }
 
-    private fun RemoteViews.portrait(task: Task, status: String) {
+    fun frames(task: Task, status: String): List<Bitmap> {
         val index = party.indexOf(task.agent)
-        removeAllViews(R.id.avatar)
+
         val sprite = if (index >= 0) index else task.agent.hashCode().mod(party.size)
         val source = Rect(0,0,512,424).apply { offset(sprite%3*512, if(sprite<3) 0 else 494) }
         val frames = if (status == "확인 불가") 1 else 4
-        repeat(frames) { step ->
+        return List(frames) { step ->
             val icon = when(status) {
                 "작업 중" -> if (step % 2 == 0) "💻" else "✨"
                 "채팅 중" -> if (step % 2 == 0) "💬" else "⋯"
@@ -120,7 +125,7 @@ class Rows : android.widget.RemoteViewsService() {
                 "휴식 중" -> if (step < 2) "💤" else "z"
                 else -> ""
             }
-            val frame = RemoteViews(packageName,R.layout.pose)
+
             val bitmap = Bitmap.createBitmap(108,108,Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
             val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
@@ -143,11 +148,33 @@ class Rows : android.widget.RemoteViewsService() {
             val top = sleeping || status == "채팅 중"
             canvas.drawText(icon,60f,if (top) 46f-lift-step*2 else 96f,paint)
             canvas.restore()
-            frame.setImageViewBitmap(R.id.pose,bitmap)
-            addView(R.id.avatar,frame)
+            bitmap
         }
     }
+}
 
+fun gaugeColor(percent: Double) = when {
+    percent < 20 -> 0xFFFF8278.toInt()
+    percent < 50 -> 0xFFFFCF65.toInt()
+    else -> 0xFF65F1CA.toInt()
+}
+
+fun gauge(percent: Double): Bitmap {
+    val result = Bitmap.createBitmap(120,12,Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(result)
+    val paint = Paint()
+    repeat(10) { i ->
+        val x = i*12f
+        paint.color = 0xFF434A60.toInt()
+        canvas.drawRect(x,0f,x+10,12f,paint)
+        paint.color = gaugeColor(percent)
+        canvas.drawRect(x,0f,x+(percent.toFloat()-i*10).coerceIn(0f,10f),12f,paint)
+    }
+    return result
+}
+
+class Rows : android.widget.RemoteViewsService() {
+    private val sprites by lazy { Sprites(resources) }
     override fun onGetViewFactory(intent: Intent) = object : RemoteViewsFactory {
         private val widgetId = intent.data?.lastPathSegment?.toIntOrNull() ?: 0
         private var rows = emptyList<Task>()
@@ -182,14 +209,28 @@ class Rows : android.widget.RemoteViewsService() {
                 listOf(R.id.agent,R.id.title).forEach { setTextViewTextSize(it,android.util.TypedValue.COMPLEX_UNIT_SP,font) }
                 val activity = ActivityStatus.present(task.activity)
                 val (primary,secondary) = TaskPresentation.lines(task,activity)
-                portrait(task,activity.status)
+                removeAllViews(R.id.avatar)
+                sprites.frames(task,activity.status).forEach { bitmap ->
+                    addView(R.id.avatar,RemoteViews(packageName,R.layout.pose).apply { setImageViewBitmap(R.id.pose,bitmap) })
+                }
+                val detail = Intent().putExtra("agentKey",task.key)
+                listOf(R.id.avatar,R.id.agent,R.id.activity,R.id.quota,R.id.meter).forEach {
+                    setOnClickFillInIntent(it,detail)
+                }
+                val remaining = task.quota?.remaining
+                setViewVisibility(R.id.meter,if (remaining == null) android.view.View.GONE else android.view.View.VISIBLE)
+                remaining?.let { setImageViewBitmap(R.id.meter,gauge(it)) }
+                setTextColor(R.id.quota,gaugeColor(remaining ?: 100.0))
                 setTextViewText(R.id.agent,task.agent)
                 val percent = TaskPresentation.percent(task.quota).takeUnless { it == "미확인" }
                 val quota = if (task.quota?.resting == true) "휴식" + (percent?.let { " $it" } ?: "") else percent
                 setViewVisibility(R.id.quota,if (quota == null) android.view.View.GONE else android.view.View.VISIBLE)
                 setTextViewText(R.id.quota,quota.orEmpty())
                 setTextViewText(R.id.title,primary)
-                setTextViewText(R.id.activity,secondary)
+                val age = activity.detail.substringBefore(" KST").substringAfterLast(" ","")
+                val line = if (age.isEmpty() || activity.status == "확인 불가") secondary
+                    else listOf(activity.status,activity.path,"$age 보고").joinToString(" · ")
+                setTextViewText(R.id.activity,line)
                 setContentDescription(R.id.activity, "${activity.status} · ${activity.path} · ${activity.summary} · ${activity.detail}")
                 setContentDescription(R.id.title, "$primary · ${TaskPresentation.quotaDetail(task.quota)}")
                 setTextViewText(R.id.status,"●")

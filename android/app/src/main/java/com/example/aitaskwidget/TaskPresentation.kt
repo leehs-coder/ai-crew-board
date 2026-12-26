@@ -2,7 +2,7 @@ package com.example.aitaskwidget
 
 data class Task(val agent: String?, val title: String, val status: String?, val url: String?,
     val kind: String? = null, val priority: String? = null, val requested: String = "",
-    val counts: String = "", val quota: AgentLimit? = null, val activity: AgentActivity? = null)
+    val counts: String = "", val quota: AgentLimit? = null, val activity: AgentActivity? = null, val key: String? = null)
 
 data class AgentLimit(val agent: String, val resting: Boolean, val remaining: Double?,
     val basis: String? = null, val checkedAt: String? = null, val resetAt: String? = null, val url: String? = null)
@@ -49,7 +49,7 @@ object TaskPresentation {
         })
 
     private val identifier = Regex("""^\[(?:MEET-|[A-Z]+-MAIL-|AGENT-LIMIT-SETUP-)[^\]]+\]\s*""")
-    fun clean(value: String) = value.trim().replaceFirst(identifier,"").ifBlank { value.trim() }
+    fun clean(value: String) = value.trim().replaceFirst(identifier,"").replaceFirst(Regex("""^MEET-[A-Za-z0-9-]+\s+"""),"").ifBlank { value.trim() }
     fun lines(task: Task, activity: ActivityView): Pair<String,String> {
         val idle = task.status == "업무 없음"
         val summary = clean(activity.summary)
@@ -58,6 +58,17 @@ object TaskPresentation {
             else listOfNotNull(activity.status, activity.path.takeUnless { it == "경로 미확인" },
                 summary.takeIf { !idle && it.isNotBlank() && it != primary }).joinToString(" · ")
         return primary to secondary
+    }
+
+    fun workFor(tasks: List<Task>, key: String) = tasks.filter {
+        it.agent?.trim() == key && !isLimitCard(it)
+    }.mapNotNull { task -> classify(task)?.let { task.copy(status=it) } }
+        .sortedBy { order.indexOf(it.status) }
+
+    fun totals(rows: List<Task>, now: java.time.Instant = java.time.Instant.now()): String {
+        val n = rows.groupingBy { ActivityStatus.present(it.activity,now).status }.eachCount()
+        return listOf("작업 중" to "작업","채팅 중" to "채팅","응답 대기" to "응답 대기",
+            "휴식 중" to "휴식","확인 불가" to "미확인").joinToString("   ·   ") { (s,label) -> "$label ${n[s] ?: 0}" }
     }
 
     fun dashboard(tasks: List<Task>, agents: List<String> = defaults, limits: List<AgentLimit> = emptyList(), activities: List<AgentActivity> = emptyList()): Dashboard {
@@ -86,7 +97,7 @@ object TaskPresentation {
                 (when {
                 representative == null -> Task(label,"—","업무 없음",null,quota=quota)
                 else -> representative.copy(agent=label,counts=counts.joinToString(" · "),quota=quota)
-            }).copy(activity=activityByAgent[agent])
+            }).copy(key=agent,activity=activityByAgent[agent])
         }
         fun people(status:String) = groups.values.count { list -> list.any { it.status == status } }
         val reviews = groups.values.sumOf { list -> list.count { it.status == "검토 대기" } }

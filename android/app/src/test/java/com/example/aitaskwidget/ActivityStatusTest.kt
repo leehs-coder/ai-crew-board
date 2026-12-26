@@ -56,4 +56,12 @@ class ActivityStatusTest {
         assertEquals("한도 설정",TaskPresentation.clean("[AGENT-LIMIT-SETUP-CUE] 한도 설정"))
         assertEquals("[아침 보고] 조사",TaskPresentation.clean("[아침 보고] 조사"))
     }
+    @Test fun selectedAgentOnly() {
+        val cards = listOf(Task("Nova","MEET-123-R2 자료 검수","검토 대기",null),
+            Task("Dot","다른 업무","검토 대기",null), Task("Nova","완료 카드","완료",null))
+        val rows = TaskPresentation.dashboard(cards,listOf("Dot","Nova"),activities=listOf(activity("채팅 중"))).rows
+        assertEquals("자료 검수", TaskPresentation.clean(TaskPresentation.workFor(cards,rows.last().key!!).single().title))
+        assertTrue(TaskPresentation.totals(rows,now).contains("채팅 1"))
+        assertTrue(TaskPresentation.totals(rows,now.plusSeconds(300)).contains("미확인 2"))
+    }
 }
