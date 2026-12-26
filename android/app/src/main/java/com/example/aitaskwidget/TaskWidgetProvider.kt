@@ -90,8 +90,10 @@ class TaskWidgetProvider : AppWidgetProvider() {
         }
         if ("limits" in tabs) snapshot?.agentLimits?.mapNotNull { BoardTabs.time(it.resetAt) }
             ?.filter { it > now }?.let { deadlines.addAll(it) }
+        snapshot?.done?.mapNotNull { BoardTabs.time(it.at)?.plusSeconds(300) }
+            ?.filter { it > now && it <= now.plusSeconds(300) }?.let { deadlines.addAll(it) }
         if (deadlines.isNotEmpty()) deadlines.add(now.plusSeconds(300))
-        if ("today" in tabs) deadlines.add(now.atZone(BoardTabs.kst).toLocalDate().plusDays(1).atStartOfDay(BoardTabs.kst).toInstant())
+        if ("stats" in tabs || "today" in tabs) deadlines.add(now.atZone(BoardTabs.kst).toLocalDate().plusDays(1).atStartOfDay(BoardTabs.kst).toInstant())
         deadlines.minOrNull()?.let {
             if (ids.isNotEmpty()) alarm.set(android.app.AlarmManager.RTC, it.toEpochMilli(), pending)
         }
@@ -124,26 +126,20 @@ class Sprites(private val resources: android.content.res.Resources) {
         bitmap
     }
 
-    fun frames(task: Task, status: String): List<Bitmap> {
+    fun frames(task: Task, status: String, celebrate:Boolean=false): List<Bitmap> {
         val index = party.indexOf(task.agent)
 
         val sprite = if (index >= 0) index else task.agent.hashCode().mod(party.size)
         val source = Rect(0,0,512,424).apply { offset(sprite%3*512, if(sprite<3) 0 else 494) }
-        val frames = if (status == "확인 불가") 1 else 4
+        val low = (task.quota?.remaining ?: 100.0) <= 20
+        val frames = if (status == "확인 불가" && !celebrate && !low) 1 else 4
         return List(frames) { step ->
-            val icon = if (task.status == "검토 대기" && status == "응답 대기") "📄" else when(status) {
-                "작업 중" -> if (step % 2 == 0) "💻" else "✨"
-                "채팅 중" -> if (step % 2 == 0) "💬" else "⋯"
-                "응답 대기" -> if (step < 2) "⌛" else "⏳"
-                "휴식 중" -> if (step < 2) "💤" else "z"
-                else -> ""
-            }
-
             val bitmap = Bitmap.createBitmap(108,108,Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
             val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
             val sleeping = status == "휴식 중"
-            val lift = when(status) {
+            val beat = listOf(0,1,2,1)[step]
+            val lift = if (celebrate && !sleeping) beat*6 else when(status) {
                 "작업 중" -> if (step % 2 == 0) 0 else 5
                 "채팅 중" -> listOf(0,4,7,4)[step]
                 "응답 대기" -> if (step < 2) 0 else 2
@@ -152,15 +148,54 @@ class Sprites(private val resources: android.content.res.Resources) {
             }
             canvas.save()
             if (sleeping) canvas.rotate(-22f,48f,60f)
+            val direction = if (sprite%2 == 0) 1 else -1
+            if (status == "채팅 중") canvas.rotate(direction*(beat-1)*7f,54f,80f)
+            if (status == "응답 대기") canvas.scale(1f,1f+beat*.035f,54f,96f)
             canvas.drawBitmap(sheet,source,Rect(0,12-lift,108,102-lift),paint)
             canvas.restore()
-            paint.textSize = 37f
-            paint.color = android.graphics.Color.WHITE
-            canvas.save()
-            if (status == "응답 대기" && icon != "📄") canvas.rotate(listOf(0f,0f,90f,180f)[step],82f,82f)
-            val top = sleeping || status == "채팅 중"
-            canvas.drawText(icon,60f,if (top) 46f-lift-step*2 else 96f,paint)
-            canvas.restore()
+            fun box(x:Int,y:Int,w:Int,h:Int,color:Long) {
+                paint.color = color.toInt()
+                canvas.drawRect(x.toFloat(),y.toFloat(),(x+w).toFloat(),(y+h).toFloat(),paint)
+            }
+            val ink = 0xff212841
+            val mint = 0xff70fadc
+            val paper = 0xfff5f1df
+            when(status) {
+                "작업 중" -> {
+                    box(49,65,51,33,ink)
+                    box(53,69,43,23,0xff416592)
+                    box(57,74,10+beat*9,4,mint)
+                    box(57,82,20,4,paper)
+                    box(41,97,64,6,paper)
+                    box(37,85+step%2*6,11,8,0xffffc578)
+                }
+                "채팅 중" -> {
+                    box(60,4,45,24,paper)
+                    box(65,25,9,9,paper)
+                    repeat(3) { box(66+12*it,if(it==step) 9 else 15,6,6,ink) }
+                    box(4+beat*5,51-beat*4,13,15,0xffffc578)
+                }
+                "응답 대기" -> {
+                    val y = 64-beat*3
+                    box(67,y,33,40,paper)
+                    repeat(3) { box(72+step%2*3,y+7+it*9,20,4,0xff7464bf) }
+                }
+                "휴식 중" -> {
+                    box(9,78-beat,90,25,0xff6053ae)
+                    box(9,75-beat,90,7,0xffc4bcff)
+                    repeat(4) { box(19+it*20,87-beat,7,7,paper) }
+                    paint.textSize = 28f
+                    canvas.drawText("z",74f,36f-step*5,paint)
+                }
+            }
+            if (low) {
+                box(10,18+step*5,5,7,0xff64dfff)
+                box(7,24+step*5,11,8,0xff64dfff)
+            }
+            if (celebrate) for(x in listOf(22,87)) {
+                box(x-8,42-beat*8,20,4,0xffffdf66)
+                box(x,34-beat*8,4,20,0xffffdf66)
+            }
             bitmap
         }
     }
@@ -210,6 +245,7 @@ class Rows : android.widget.RemoteViewsService() {
         private val key = intent.data?.getQueryParameter("key")
         private val tab = intent.data?.authority ?: "home"
         private val overview = tab == "overview"
+        private var snapshot:TaskSnapshot? = null
         private var work = emptyList<Task>()
         private var rows = emptyList<Task>()
         override fun onCreate() = onDataSetChanged()
@@ -217,6 +253,7 @@ class Rows : android.widget.RemoteViewsService() {
         override fun onDataSetChanged() {
             val state = TaskSnapshotStore(applicationContext).read() as? SnapshotRead.Ready
             val error = getSharedPreferences("task_snapshot", Context.MODE_PRIVATE).getString("error",null)
+            snapshot = state?.snapshot
             rows = state?.snapshot?.let { TaskPresentation.dashboard(it.tasks,it.agents,it.agentLimits,if (error == null && it.activityError == null) it.activities else emptyList()).rows }.orEmpty()
             if (key == null) rows = BoardTabs.entries(tab,rows,state?.snapshot?.tasks.orEmpty(),java.time.Instant.now())
             if (key != null) {
@@ -267,7 +304,12 @@ class Rows : android.widget.RemoteViewsService() {
                 val activity = ActivityStatus.present(task.activity)
                 val (primary,secondary) = TaskPresentation.lines(task,activity)
                 removeAllViews(R.id.avatar)
-                sprites.frames(task,activity.status).forEach { bitmap ->
+                val recent = snapshot?.done.orEmpty().any {
+                    it.agent == task.key && BoardTabs.time(it.at)?.let { t ->
+                        java.time.Duration.between(t,java.time.Instant.now()).seconds in 0..299
+                    } == true
+                }
+                sprites.frames(task,activity.status,recent).forEach { bitmap ->
                     addView(R.id.avatar,RemoteViews(packageName,R.layout.pose).apply { setImageViewBitmap(R.id.pose,bitmap) })
                 }
                 val detail = Intent().putExtra("agentKey",task.key)
@@ -328,6 +370,14 @@ class Rows : android.widget.RemoteViewsService() {
                 setContentDescription(R.id.status,task.counts.ifEmpty { task.status ?: "미확인" })
                 setTextColor(R.id.status,TaskPresentation.statusColor(task.status))
                 if (tab == "limits") setViewVisibility(R.id.status,android.view.View.GONE)
+                if (tab == "stats") snapshot?.let {
+                    val (main,sub) = Insights.stats(it,task.key.orEmpty(),now)
+                    setTextViewText(R.id.title,main)
+                    setTextViewText(R.id.activity,sub)
+                    setContentDescription(R.id.title,main)
+                    setContentDescription(R.id.activity,sub)
+                    setViewVisibility(R.id.status,android.view.View.GONE)
+                }
                 if (overview) setTextViewText(R.id.activity,task.counts.ifBlank { "업무 없음" })
             }
         }

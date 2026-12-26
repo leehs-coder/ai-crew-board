@@ -4,7 +4,7 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 
 object BoardTabs {
-    val pages = listOf("home","review","today","limits")
+    val pages = listOf("home","review","today","limits","stats")
     val kst = ZoneId.of("Asia/Seoul")
     fun time(raw:String?) = runCatching { OffsetDateTime.parse(raw).toInstant() }.getOrNull()
     fun clock(at:Instant) = at.atZone(kst).format(DateTimeFormatter.ofPattern("HH:mm"))

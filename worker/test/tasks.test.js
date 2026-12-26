@@ -11,6 +11,16 @@ function page(id, agent, status) {
   } };
 }
 
+test("completion records are unique and deadlines are not schedule slots", async()=>{
+  const done=page("a","Muse","완료"), open=page("b","Dot","실행 대기");
+  done.properties.완료일={date:{start:"2026-12-26"}};
+  open.properties["다음 행동"]={rich_text:[{plain_text:"마감: 2026-12-27 12:00 KST"}]};
+  const result=await fetchAllTasks({token:"test",dataSourceId:"x",fetchImpl:async()=>Response.json({results:[done,done,open],has_more:false})});
+  assert.deepEqual(result.completions,[{id:"a",agent:"Muse",at:"2026-12-26"}]);
+  assert.equal(result.tasks[0].dueAt,"2026-12-27T12:00+09:00");
+  assert.equal(result.tasks[0].scheduledAt,undefined);
+});
+
 test("timeline requires an explicitly labeled timestamp with timezone", () => {
   const card=page("a","Muse","예약 대기");
   const next = plain_text => {

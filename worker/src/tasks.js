@@ -51,8 +51,10 @@ export function mapPage(page) {
   const slot = textOf(properties["다음 행동"]).match(
     /(?:^|[;\n])\s*(?:다음 실행(?: 시각)?|공개 예약|예약 게시|예약 시각|정기 보고)\s*[:：]\s*(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}:\d{2}| KST)(?=$|[;\s])/
   );
+  const deadline = textOf(properties["다음 행동"]).match(/(?:^|[;\n])\s*마감[:：]\s*(\d{4}-\d\d-\d\d \d\d:\d\d) KST(?=$|[;\s])/);
   const scheduledAt = slot && slot[1].replace(" ","T") + (slot[2] === " KST" ? "+09:00" : slot[2]);
   return {
+    ...(deadline ? {dueAt: deadline[1].replace(" ","T")+"+09:00"} : {}),
     ...(scheduledAt && Number.isFinite(Date.parse(scheduledAt)) ? {scheduledAt} : {}),
     ...(kind ? {kind} : {}),
     ...(priority ? {priority} : {}),
@@ -69,6 +71,7 @@ export function mapPage(page) {
 // agent as idle from a partial result.
 export async function fetchAllTasks({ token, dataSourceId, fetchImpl = fetch }) {
   const tasks = [];
+  const completions = new Map();
   const limits = new Map();
   const seenCursors = new Set();
   let cursor;
@@ -103,7 +106,12 @@ export async function fetchAllTasks({ token, dataSourceId, fetchImpl = fetch }) 
             limits.set(key, {value, timestamp});
           }
         }
-      } else if (task.status !== "완료" && task.kind !== "guide") tasks.push(task);
+      } else if (task.kind !== "guide") {
+        if (task.status !== "완료") tasks.push(task);
+        else if (task.id && !/^\[AGENT-LIMIT-/.test(task.title)) {
+          completions.set(task.id, {id:task.id,agent:task.agent,at:p["완료일"]?.date?.start ?? null});
+        }
+      }
     }
     if (!body.has_more) break;
     if (!body.next_cursor || seenCursors.has(body.next_cursor)) {
@@ -112,5 +120,5 @@ export async function fetchAllTasks({ token, dataSourceId, fetchImpl = fetch }) 
     seenCursors.add(body.next_cursor);
     cursor = body.next_cursor;
   } while (true);
-  return {tasks, agentLimits: Array.from(limits.values(), x => x.value)};
+  return {tasks, completions:[...completions.values()], agentLimits: Array.from(limits.values(), x => x.value)};
 }

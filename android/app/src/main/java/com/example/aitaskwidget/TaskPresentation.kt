@@ -2,7 +2,7 @@ package com.example.aitaskwidget
 
 data class Task(val agent: String?, val title: String, val status: String?, val url: String?,
     val kind: String? = null, val priority: String? = null, val requested: String = "",
-    val counts: String = "", val quota: AgentLimit? = null, val activity: AgentActivity? = null, val key: String? = null, val scheduledAt: String? = null)
+    val counts: String = "", val quota: AgentLimit? = null, val activity: AgentActivity? = null, val key: String? = null, val scheduledAt: String? = null, val id:String="", val dueAt:String?=null)
 
 data class AgentLimit(val agent: String, val resting: Boolean, val remaining: Double?,
     val basis: String? = null, val checkedAt: String? = null, val resetAt: String? = null, val url: String? = null)
@@ -26,7 +26,7 @@ object TaskPresentation {
     fun quotaDetail(limit: AgentLimit?) = "잔여 ${percent(limit)}" +
         (limit?.basis?.let { " · $it" } ?: "") +
         "\n확인: ${displayTime(limit?.checkedAt)} · 초기화 예정: ${displayTime(limit?.resetAt)}"
-    private val labels = linkedMapOf("Dot" to "닷","Muse" to "뮤즈","Pickle" to "피클",
+    val labels = linkedMapOf("Dot" to "닷","Muse" to "뮤즈","Pickle" to "피클",
         "막둥이" to "막둥이","Keyring" to "키링","Cue" to "큐")
     private val order = listOf(ACTIVE,"검토 대기","실행 대기","보류",PLAN,"분류 미확인")
     private fun classify(t: Task): String? = when {

@@ -49,7 +49,13 @@ private fun Context.sync(): String {
         setViewVisibility(R.id.spinner,android.view.View.VISIBLE)
     })
     val failure = try {
-        check(TaskSnapshotStore(this).saveCompleteJson(request(false))) { "응답 형식 오류" }
+        val store = TaskSnapshotStore(this)
+        val old = (store.read() as? SnapshotRead.Ready)?.snapshot
+        check(store.saveCompleteJson(request(false))) { "응답 형식 오류" }
+        runCatching {
+            val fresh = (store.read() as SnapshotRead.Ready).snapshot
+            if (old != null) notifyChanges(old,fresh)
+        }
         null
     } catch (e: Exception) { if (e is IllegalStateException) e.message ?: "조회 실패" else "네트워크 오류" }
     settings().edit().putString("error",failure).apply()
@@ -211,7 +217,15 @@ class MainActivity : Activity() {
         action("앱 업데이트 확인") { UpdateManager.checkForeground(this, updateStatus, true) }
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            action("업데이트 알림 허용") { requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4781) }
+            action("알림 권한 허용") { requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4781) }
+        }
+        layout.addView(TextView(this).apply { text="업무 알림 · 동기화 시 감지 · 22~08시(KST) 무음" })
+        TaskPresentation.labels.forEach { (key,label) ->
+            layout.addView(CheckBox(this).apply {
+                text = label
+                isChecked = settings().getBoolean("notify$key",false)
+                setOnCheckedChangeListener { _,on -> settings().edit().putBoolean("notify$key",on).apply() }
+            })
         }
         setContentView(ScrollView(this).apply { addView(layout) })
         UpdateManager.schedule(this)

@@ -3,7 +3,7 @@ package com.example.aitaskwidget
 import android.content.Context
 import org.json.JSONObject
 
-data class TaskSnapshot(val tasks: List<Task>, val fetchedAt: Long, val agents: List<String>, val agentLimits: List<AgentLimit> = emptyList(), val activities: List<AgentActivity> = emptyList(), val activityError: String? = null)
+data class TaskSnapshot(val tasks: List<Task>, val fetchedAt: Long, val agents: List<String>, val agentLimits: List<AgentLimit> = emptyList(), val activities: List<AgentActivity> = emptyList(), val activityError: String? = null, val done:List<Done>?=null)
 
 sealed interface SnapshotRead {
     data object Missing : SnapshotRead
@@ -43,6 +43,7 @@ class TaskSnapshotStore(context: Context) {
             if (!item.has("title") || item.isNull("title")) return null
             Task(
                 agent = item.optString("agent").takeIf { it.isNotBlank() && it != "null" },
+                id = item.optString("id"), dueAt = item.opt("dueAt") as? String,
                 title = item.getString("title"),
                 scheduledAt = item.opt("scheduledAt") as? String,
                 kind = item.optString("kind"),
@@ -75,6 +76,11 @@ class TaskSnapshotStore(context: Context) {
                 AgentActivity(name,text("status"),text("summary"),text("checkedAt"),text("source"),text("url"))
             }
         }.orEmpty()
-        return TaskSnapshot(tasks, time, agents, limits, activities, root.optString("activityError").takeIf { it.isNotBlank() && it != "null" })
+        val done = root.optJSONArray("completions")?.let { a ->
+            List(a.length()) { i -> a.getJSONObject(i).run {
+                Done(getString("id"),getString("agent"),opt("at") as? String)
+            } }.distinctBy { it.id }
+        }
+        return TaskSnapshot(tasks, time, agents, limits, activities, root.optString("activityError").takeIf { it.isNotBlank() && it != "null" },done)
     }
 }

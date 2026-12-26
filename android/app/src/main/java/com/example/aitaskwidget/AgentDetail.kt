@@ -39,8 +39,8 @@ fun RemoteViews.navigation(context: Context,id: Int,rows: List<Task>,summary: St
     fun action(name:String, flags:Int = PendingIntent.FLAG_IMMUTABLE) =
         PendingIntent.getBroadcast(context,id,Intent(context,WidgetNavigation::class.java)
             .setAction(name).putExtra("widget",id),flags or PendingIntent.FLAG_UPDATE_CURRENT)
-    val labels = listOf("전체 현황","확인 필요 ${review.size}","오늘 일정","한도")
-    listOf(R.id.home,R.id.review,R.id.today,R.id.limits).forEachIndexed { i,view ->
+    val labels = listOf("전체","검토 ${review.size}","오늘","한도","성과")
+    listOf(R.id.home,R.id.review,R.id.today,R.id.limits,R.id.stats).forEachIndexed { i,view ->
         val active = tab == BoardTabs.pages[i]
         setTextViewText(view,labels[i])
         setTextColor(view,if(active) 0xFF72F4CC.toInt() else 0xFFDFE4F0.toInt())
@@ -50,6 +50,7 @@ fun RemoteViews.navigation(context: Context,id: Int,rows: List<Task>,summary: St
     setViewVisibility(R.id.tabs,if(nested) android.view.View.GONE else android.view.View.VISIBLE)
     setViewVisibility(R.id.live,if(nested) android.view.View.VISIBLE else android.view.View.GONE)
     if (!nested) setTextViewText(R.id.legend,when(tab) {
+        "stats" -> "완료일 기준 · 월요일 시작 · 지난주 전체 대비 · KST"
         "limits" -> "잔여 한도 · 초기화까지 남은 시간"
         "review" -> "검토 대기 ${review.size}건 · 담당자를 눌러 상세 보기"
         "today" -> {
