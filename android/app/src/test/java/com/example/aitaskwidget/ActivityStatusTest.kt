@@ -29,7 +29,8 @@ class ActivityStatusTest {
         val a=activity("채팅 중")
         val task=Task("Dot","업무","진행중",null,"individual")
         val d=TaskPresentation.dashboard(listOf(task),listOf("Dot"),listOf(AgentLimit("Dot",true,20.0)),listOf(a))
-        assertEquals(TaskPresentation.REST,d.rows.single().status)
+        assertEquals(TaskPresentation.ACTIVE,d.rows.single().status)
+        assertEquals(true,d.rows.single().quota?.resting)
         assertEquals("채팅 중",ActivityStatus.present(d.rows.single().activity,now).status)
         val empty=TaskPresentation.dashboard(emptyList(),listOf("Dot"),activities=listOf(a)).rows.single()
         assertEquals("업무 없음",empty.status)
@@ -46,5 +47,13 @@ class ActivityStatusTest {
         val complete = TaskPresentation.dashboard(listOf(work.copy(status="완료")),listOf("Dot")).rows.single()
         assertEquals("업무 없음",complete.status)
         assertEquals("확인 불가",ActivityStatus.present(complete.activity,now).status)
+    }
+    @Test fun compactLabels() {
+        val idle = Task("Dot","—","업무 없음",null)
+        val waiting = ActivityView("응답 대기","노션 태스크","[MEET-123] 검수 요청","")
+        assertEquals("검수 요청" to "응답 대기 · 노션 태스크",TaskPresentation.lines(idle,waiting))
+        assertEquals("업무 없음" to "활동 확인 불가",TaskPresentation.lines(idle,ActivityStatus.present(null)))
+        assertEquals("한도 설정",TaskPresentation.clean("[AGENT-LIMIT-SETUP-CUE] 한도 설정"))
+        assertEquals("[아침 보고] 조사",TaskPresentation.clean("[아침 보고] 조사"))
     }
 }

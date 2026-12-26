@@ -40,18 +40,19 @@ class TaskPresentationTest {
         assertEquals("업무 없음",TaskPresentation.dashboard(listOf(active.copy(status="완료"))).rows.first().status)
     }
 
-    @Test fun restOverridesWorkOnlyForExplicitLimitStatus() {
+    @Test fun restPreservesWork() {
         val work = card("Dot","검토 대기").copy(title="업무")
         val setup = card("Dot","실행 대기").copy(title="[AGENT-LIMIT-SETUP-DOT] 준비")
         val record = card("Dot","쉬는중").copy(title="[AGENT-LIMIT-DOT] 한도")
         val resting = AgentLimit("Dot",true,0.0,resetAt="2000-01-01")
         val d = TaskPresentation.dashboard(listOf(work,setup,record),listOf("Dot"),listOf(resting))
-        assertEquals(TaskPresentation.REST,d.rows.single().status)
+        assertEquals("검토 대기",d.rows.single().status)
+        assertEquals(true,d.rows.single().quota?.resting)
         assertEquals("0%",TaskPresentation.percent(d.rows.single().quota))
         assertEquals("검토 대기 1건 · 실행 대기 1건",d.rows.single().counts)
         assertEquals("검토 대기",TaskPresentation.dashboard(listOf(work,record),listOf("Dot"),listOf(resting.copy(resting=false,remaining=null))).rows.single().status)
         assertEquals("업무 없음",TaskPresentation.dashboard(listOf(record),listOf("Dot"),listOf(resting.copy(resting=false))).rows.single().status)
         assertEquals("미확인",TaskPresentation.percent(null))
-        assertEquals(TaskPresentation.REST,TaskPresentation.dashboard(listOf(record),listOf("Dot")).rows.single().status)
+        assertEquals("업무 없음",TaskPresentation.dashboard(listOf(record),listOf("Dot")).rows.single().status)
     }
 }

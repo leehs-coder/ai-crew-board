@@ -48,6 +48,18 @@ object TaskPresentation {
             else -> 44
         })
 
+    private val identifier = Regex("""^\[(?:MEET-|[A-Z]+-MAIL-|AGENT-LIMIT-SETUP-)[^\]]+\]\s*""")
+    fun clean(value: String) = value.trim().replaceFirst(identifier,"").ifBlank { value.trim() }
+    fun lines(task: Task, activity: ActivityView): Pair<String,String> {
+        val idle = task.status == "업무 없음"
+        val summary = clean(activity.summary)
+        val primary = if (idle) summary.ifBlank { "업무 없음" } else clean(task.title)
+        val secondary = if (activity.status == "확인 불가") "활동 확인 불가"
+            else listOfNotNull(activity.status, activity.path.takeUnless { it == "경로 미확인" },
+                summary.takeIf { !idle && it.isNotBlank() && it != primary }).joinToString(" · ")
+        return primary to secondary
+    }
+
     fun dashboard(tasks: List<Task>, agents: List<String> = defaults, limits: List<AgentLimit> = emptyList(), activities: List<AgentActivity> = emptyList()): Dashboard {
         val roster = agents.map { it.trim() }.filter { it.isNotEmpty() &&
             it.lowercase() !in setOf("gpt","gemini","제미나이") }.distinctBy { it.lowercase() }
@@ -72,14 +84,13 @@ object TaskPresentation {
                     if (n > 0) "$status ${n}건" else null
                 }
                 (when {
-                quota?.resting == true -> Task(label, REST, REST, quota.url, counts=counts.joinToString(" · "), quota=quota)
                 representative == null -> Task(label,"—","업무 없음",null,quota=quota)
                 else -> representative.copy(agent=label,counts=counts.joinToString(" · "),quota=quota)
             }).copy(activity=activityByAgent[agent])
         }
         fun people(status:String) = groups.values.count { list -> list.any { it.status == status } }
         val reviews = groups.values.sumOf { list -> list.count { it.status == "검토 대기" } }
-        val rest = rows.count { it.status == REST }
+        val rest = rows.count { it.quota?.resting == true }
         return Dashboard(rows,"전체 ${rows.size}명 · 노션상 진행중 ${people(ACTIVE)}명 · 검토 대기 ${reviews}건 · 정기/예약 대기 ${people(PLAN)}명" + if (rest > 0) " · 휴식중 ${rest}명" else "")
     }
 

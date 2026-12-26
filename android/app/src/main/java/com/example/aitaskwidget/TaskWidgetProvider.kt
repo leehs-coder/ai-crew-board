@@ -17,7 +17,7 @@ import android.widget.RemoteViews
 private fun legend() = android.text.SpannableStringBuilder().apply {
     listOf(TaskPresentation.ACTIVE to "진행", "실행 대기" to "실행 대기",
         "검토 대기" to "검토", TaskPresentation.PLAN to "예약·정기",
-        "보류" to "보류", TaskPresentation.REST to "휴식", "업무 없음" to "없음", "분류 미확인" to "미확인").forEach { (status, label) ->
+        "보류" to "보류", "업무 없음" to "없음", "분류 미확인" to "미확인").forEach { (status, label) ->
         if (isNotEmpty()) append("  ")
         append("●", android.text.style.ForegroundColorSpan(TaskPresentation.statusColor(status)), 33)
         append(" $label")
@@ -61,9 +61,9 @@ class TaskWidgetProvider : AppWidgetProvider() {
                 else {
                     val dashboard = TaskPresentation.dashboard(snapshot.tasks,snapshot.agents,snapshot.agentLimits,snapshot.activities)
                     setTextViewText(R.id.summary,dashboard.summary)
-                    val time = DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(snapshot.fetchedAt))
+                    val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(snapshot.fetchedAt))
                     val error = (failure ?: snapshot.activityError)?.let { "실패 · $it · " }.orEmpty()
-                    "${error}마지막 갱신 $time"
+                    "${error}$time 기준"
                 }
                 setTextViewText(R.id.message, message)
             }
@@ -89,14 +89,28 @@ class ActivityExpiry : android.content.BroadcastReceiver() {
 
 class Rows : android.widget.RemoteViewsService() {
     private val party = listOf("뮤즈","닷","키링","큐","피클","막둥이")
-    private val sheet by lazy { BitmapFactory.decodeResource(resources,R.drawable.party) }
+    private val sheet by lazy {
+        // Key out only the dark violet backdrop, retaining black sprite outlines.
+        val bitmap = BitmapFactory.decodeResource(resources,R.drawable.party,
+            BitmapFactory.Options().apply { inMutable = true })
+        val line = IntArray(bitmap.width)
+        for (y in 0 until bitmap.height) {
+            bitmap.getPixels(line,0,line.size,0,y,line.size,1)
+            for (x in line.indices) {
+                val c = line[x]
+                if (android.graphics.Color.red(c) < 30 && android.graphics.Color.green(c) < 14 &&
+                    android.graphics.Color.blue(c) in 32..70) line[x] = 0
+            }
+            bitmap.setPixels(line,0,line.size,0,y,line.size,1)
+        }
+        bitmap
+    }
 
-    private fun RemoteViews.portrait(task: Task) {
+    private fun RemoteViews.portrait(task: Task, status: String) {
         val index = party.indexOf(task.agent)
         removeAllViews(R.id.avatar)
         val sprite = if (index >= 0) index else task.agent.hashCode().mod(party.size)
         val source = Rect(0,0,512,424).apply { offset(sprite%3*512, if(sprite<3) 0 else 494) }
-        val status = ActivityStatus.present(task.activity).status
         val frames = if (status == "확인 불가") 1 else 4
         repeat(frames) { step ->
             val icon = when(status) {
@@ -104,7 +118,7 @@ class Rows : android.widget.RemoteViewsService() {
                 "채팅 중" -> if (step % 2 == 0) "💬" else "⋯"
                 "응답 대기" -> if (step < 2) "⌛" else "⏳"
                 "휴식 중" -> if (step < 2) "💤" else "z"
-                else -> "❔"
+                else -> ""
             }
             val frame = RemoteViews(packageName,R.layout.pose)
             val bitmap = Bitmap.createBitmap(108,108,Bitmap.Config.ARGB_8888)
@@ -120,15 +134,15 @@ class Rows : android.widget.RemoteViewsService() {
             }
             canvas.save()
             if (sleeping) canvas.rotate(-22f,48f,60f)
-            canvas.drawBitmap(sheet,source,Rect(0,19-lift,96,99-lift),paint)
+            canvas.drawBitmap(sheet,source,Rect(0,12-lift,108,102-lift),paint)
             canvas.restore()
-            paint.textSize = 42f
-            canvas.drawText(icon,54f, when {
-                sleeping -> 48f-step*8
-                status == "검토 대기" -> 99f-step*12
-                status == TaskPresentation.PLAN -> 52f+step*6
-                else -> 98f
-            },paint)
+            paint.textSize = 37f
+            paint.color = android.graphics.Color.WHITE
+            canvas.save()
+            if (status == "응답 대기") canvas.rotate(listOf(0f,0f,90f,180f)[step],82f,82f)
+            val top = sleeping || status == "채팅 중"
+            canvas.drawText(icon,60f,if (top) 46f-lift-step*2 else 96f,paint)
+            canvas.restore()
             frame.setImageViewBitmap(R.id.pose,bitmap)
             addView(R.id.avatar,frame)
         }
@@ -156,29 +170,32 @@ class Rows : android.widget.RemoteViewsService() {
                 val landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
                 val height = opts.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 360)
                 val width = opts.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 340)
-                val h = TaskPresentation.rowHeight(rows.size,height-128)
+                val h = maxOf(TaskPresentation.rowHeight(rows.size,height-98-rows.size), kotlin.math.ceil(39 * resources.configuration.fontScale).toInt())
                 val font = if (width < 310 || h < 38) 12f else if (rows.size <= 4) 15f else 13f
                 val dp = android.util.TypedValue.COMPLEX_UNIT_DIP
                 if (android.os.Build.VERSION.SDK_INT >= 31) {
                     setViewLayoutHeight(R.id.row,h.toFloat(),dp)
-                    val size = minOf(h-2,if(width < 310) 38 else 56).toFloat()
+                    val size = minOf(h-2,if(width < 310) 42 else 58).toFloat()
                     setViewLayoutHeight(R.id.avatar,size,dp)
                     setViewLayoutWidth(R.id.avatar,size,dp)
                 }
                 listOf(R.id.agent,R.id.title).forEach { setTextViewTextSize(it,android.util.TypedValue.COMPLEX_UNIT_SP,font) }
-                setInt(R.id.title,"setMaxLines",if(h >= font*3.1*resources.configuration.fontScale) 2 else 1)
-                portrait(task)
-                setTextViewText(R.id.agent,task.agent)
-                val workTitle = task.title.replaceFirst(Regex("^\\[(MEET-|[A-Z]+-MAIL-)[^]]+]\\s*"),"")
-                setTextViewText(R.id.title,"${task.status} · 잔여 ${TaskPresentation.percent(task.quota)} · $workTitle")
                 val activity = ActivityStatus.present(task.activity)
-                setTextViewText(R.id.activity, "${activity.status} · ${activity.path}" + activity.summary.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty())
+                val (primary,secondary) = TaskPresentation.lines(task,activity)
+                portrait(task,activity.status)
+                setTextViewText(R.id.agent,task.agent)
+                val percent = TaskPresentation.percent(task.quota).takeUnless { it == "미확인" }
+                val quota = if (task.quota?.resting == true) "휴식" + (percent?.let { " $it" } ?: "") else percent
+                setViewVisibility(R.id.quota,if (quota == null) android.view.View.GONE else android.view.View.VISIBLE)
+                setTextViewText(R.id.quota,quota.orEmpty())
+                setTextViewText(R.id.title,primary)
+                setTextViewText(R.id.activity,secondary)
                 setContentDescription(R.id.activity, "${activity.status} · ${activity.path} · ${activity.summary} · ${activity.detail}")
-                setContentDescription(R.id.title, "$workTitle · ${TaskPresentation.quotaDetail(task.quota)}")
+                setContentDescription(R.id.title, "$primary · ${TaskPresentation.quotaDetail(task.quota)}")
                 setTextViewText(R.id.status,"●")
                 setContentDescription(R.id.status,task.counts.ifEmpty { task.status ?: "미확인" })
                 setTextColor(R.id.status,TaskPresentation.statusColor(task.status))
-                setOnClickFillInIntent(R.id.title, Intent().putExtra("url",task.url))
+                setOnClickFillInIntent(R.id.title, Intent().putExtra("url",task.url ?: task.activity?.url?.takeIf { activity.status != "확인 불가" }))
             }
         }
     }

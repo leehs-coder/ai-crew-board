@@ -157,7 +157,7 @@ class MainActivity : Activity() {
                 if (prefs.getString("error",null) == null && snapshot.activityError == null) snapshot.activities else emptyList()).rows
             return failure + rows.joinToString("\n\n") {
                 val activity = ActivityStatus.present(it.activity)
-                "${it.agent} · 업무 ${it.status}\n${TaskPresentation.quotaDetail(it.quota)}\n활동 ${activity.status} · ${activity.path} · ${activity.summary}\n${activity.detail}"
+                "${it.agent} · 업무 ${it.status}\n${if (it.quota?.resting == true) "한도 휴식 · " else ""}${TaskPresentation.quotaDetail(it.quota)}\n활동 ${activity.status} · ${activity.path} · ${activity.summary}\n${activity.detail}"
             }
         }
         val limitStatus = label(agentStatus(),14f)
