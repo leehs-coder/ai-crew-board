@@ -151,7 +151,19 @@ class Sprites(private val resources: android.content.res.Resources) {
             val direction = if (sprite%2 == 0) 1 else -1
             if (status == "채팅 중") canvas.rotate(direction*(beat-1)*7f,54f,80f)
             if (status == "응답 대기") canvas.scale(1f,1f+beat*.035f,54f,96f)
-            canvas.drawBitmap(sheet,source,Rect(0,12-lift,108,102-lift),paint)
+            if (task.key == "Vooy" || task.agent == "부이") {
+                // A distinct pixel-art robot; the shared overlays below convey actual activity.
+                fun pixel(x:Int,y:Int,w:Int,h:Int,color:Long) {
+                    paint.color = color.toInt()
+                    canvas.drawRect(x.toFloat(), (y-lift).toFloat(), (x+w).toFloat(), (y+h-lift).toFloat(), paint)
+                }
+                pixel(48,12,12,12,0xff26304b); pixel(51,6,6,8,0xffffd277)
+                pixel(18,28,72,56,0xff26304b); pixel(24,22,60,62,0xff26304b)
+                pixel(24,30,60,46,0xff69d9c7); pixel(30,24,48,54,0xff69d9c7)
+                pixel(32,40,44,22,0xff334566); pixel(38,46,8,8,0xfff8f2db); pixel(62,46,8,8,0xfff8f2db)
+                pixel(35,78,38,16,0xfff2bb6f); pixel(28,92,20,7,0xff26304b); pixel(60,92,20,7,0xff26304b)
+                paint.color = android.graphics.Color.WHITE
+            } else canvas.drawBitmap(sheet,source,Rect(0,12-lift,108,102-lift),paint)
             canvas.restore()
             fun box(x:Int,y:Int,w:Int,h:Int,color:Long) {
                 paint.color = color.toInt()

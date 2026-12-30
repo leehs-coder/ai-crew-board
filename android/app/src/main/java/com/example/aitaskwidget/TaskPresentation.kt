@@ -12,8 +12,8 @@ object TaskPresentation {
     const val PLAN = "예약·정기 대기"
     const val REST = "휴식중"
     private val limitKeys = mapOf("DOT" to "Dot", "MUSE" to "Muse", "PICKLE" to "Pickle",
-        "MAKDUNGI" to "막둥이", "KEYRING" to "Keyring", "CUE" to "Cue")
-    private val limitPrefix = Regex("^\\[AGENT-LIMIT-(DOT|MUSE|PICKLE|MAKDUNGI|KEYRING|CUE)\\]")
+        "MAKDUNGI" to "막둥이", "KEYRING" to "Keyring", "CUE" to "Cue", "VOOY" to "Vooy")
+    private val limitPrefix = Regex("^\\[AGENT-LIMIT-(" + limitKeys.keys.joinToString("|") + ")\\]")
     fun isLimitCard(t: Task) = limitPrefix.containsMatchIn(t.title)
     private fun matchingLimitCard(t: Task) = limitPrefix.find(t.title)?.let { limitKeys[it.groupValues[1]] == t.agent } == true
     fun percent(limit: AgentLimit?) = limit?.remaining?.takeIf { it.isFinite() && it in 0.0..100.0 }?.let {
@@ -27,7 +27,7 @@ object TaskPresentation {
         (limit?.basis?.let { " · $it" } ?: "") +
         "\n확인: ${displayTime(limit?.checkedAt)} · 초기화 예정: ${displayTime(limit?.resetAt)}"
     val labels = linkedMapOf("Dot" to "닷","Muse" to "뮤즈","Pickle" to "피클",
-        "막둥이" to "막둥이","Keyring" to "키링","Cue" to "큐")
+        "막둥이" to "막둥이","Keyring" to "키링","Cue" to "큐","Vooy" to "부이")
     private val order = listOf(ACTIVE,"검토 대기","실행 대기","보류",PLAN,"분류 미확인")
     private fun classify(t: Task): String? = when {
         t.status == "완료" || t.kind == "guide" -> null
