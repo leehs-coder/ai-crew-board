@@ -126,6 +126,8 @@ class Sprites(private val resources: android.content.res.Resources) {
         bitmap
     }
 
+    private val vooy by lazy { BitmapFactory.decodeResource(resources,R.drawable.vooy) }
+
     fun frames(task: Task, status: String, celebrate:Boolean=false): List<Bitmap> {
         val index = party.indexOf(task.agent)
 
@@ -151,7 +153,9 @@ class Sprites(private val resources: android.content.res.Resources) {
             val direction = if (sprite%2 == 0) 1 else -1
             if (status == "채팅 중") canvas.rotate(direction*(beat-1)*7f,54f,80f)
             if (status == "응답 대기") canvas.scale(1f,1f+beat*.035f,54f,96f)
-            canvas.drawBitmap(sheet,source,Rect(0,12-lift,108,102-lift),paint)
+            if (task.key == "Vooy" || task.agent == "부이") {
+                canvas.drawBitmap(vooy, Rect(310,20,1200,1000), Rect(0,12-lift,108,102-lift),paint)
+            } else canvas.drawBitmap(sheet,source,Rect(0,12-lift,108,102-lift),paint)
             canvas.restore()
             fun box(x:Int,y:Int,w:Int,h:Int,color:Long) {
                 paint.color = color.toInt()

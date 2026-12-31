@@ -73,6 +73,6 @@ class ActivityStatusTest {
         assertEquals(listOf("a"),BoardTabs.entries("review",rows,tasks,now).map { it.title })
         assertEquals(listOf("a","b"),BoardTabs.entries("today",rows,tasks,now).map { it.title })
         assertEquals("1시간 22분",BoardTabs.span(4920))
-        assertEquals(6,BoardTabs.entries("limits",rows,tasks,now).size)
+        assertEquals(7,BoardTabs.entries("limits",rows,tasks,now).size)
     }
 }
